@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	MaxRounds        = 16 // one full lap of the 16 numbered tables
+	MaxRounds        = 16 // sanity cap on session length; independent of the table count
 	MinRoundSeconds  = 10 // short on purpose: lets a host smoke-test with 10s rounds
 	MaxRoundSeconds  = 3600
 	MaxExtendSeconds = 3600
