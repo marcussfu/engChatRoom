@@ -14,6 +14,7 @@ import type { EmoteKind, PlayerState, PlayerStatus } from "../net/types";
 import type { VideoSource } from "../media/livekit";
 import { AVATAR_HEIGHT, createAvatar } from "./avatar";
 import { dampFactor, shortestAngle } from "./mathUtils";
+import { wrapText } from "./textWrap";
 
 const SMOOTH_K = 14; // exponential catch-up rate
 const SETTLE_EPS = 0.0008;
@@ -46,6 +47,71 @@ interface EmoteBurst {
   plane: Mesh;
   texture: DynamicTexture;
   ageMs: number;
+}
+
+// AI partners (docs/PLAN.md §8.2): a name tag so nobody mistakes one for a
+// person, and — for the owner only, since only they receive its lines — a
+// speech bubble with what it last said. Both sit above where a person's video
+// billboard would go; a partner never has video.
+const NAME_TAG_W = 1.0;
+const NAME_TAG_H = 0.22;
+const NAME_TAG_Y = AVATAR_HEIGHT + 0.2;
+const BUBBLE_W = 1.8;
+const BUBBLE_H = 0.8;
+const BUBBLE_Y = AVATAR_HEIGHT + 0.85;
+const BUBBLE_MS = 9000;
+const BUBBLE_TEX_W = 768;
+const BUBBLE_TEX_H = Math.round((BUBBLE_TEX_W * BUBBLE_H) / BUBBLE_W);
+const BUBBLE_FONT_PX = 40;
+const BUBBLE_MAX_LINES = 4;
+
+interface SpeechBubble {
+  plane: Mesh;
+  texture: DynamicTexture;
+  ageMs: number;
+}
+
+function makeTextPlane(scene: Scene, width: number, height: number): Mesh {
+  const plane = MeshBuilder.CreatePlane("text", { width, height }, scene);
+  plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+  plane.isPickable = false;
+  const mat = new StandardMaterial("textMat", scene);
+  mat.disableLighting = true;
+  mat.backFaceCulling = false;
+  mat.diffuseColor = Color3.Black();
+  plane.material = mat;
+  return plane;
+}
+
+/** A fresh DynamicTexture wired up as `plane`'s emissive + opacity source;
+ * `draw` paints onto its 2D context. */
+function paintCanvas(
+  scene: Scene,
+  plane: Mesh,
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+): DynamicTexture {
+  const texture = new DynamicTexture("text", { width: w, height: h }, scene, false);
+  texture.hasAlpha = true;
+  const ctx = texture.getContext() as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, w, h);
+  draw(ctx);
+  texture.update();
+  const mat = plane.material as StandardMaterial;
+  mat.emissiveTexture = texture;
+  mat.opacityTexture = texture;
+  return texture;
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 /** Draws `icon` centred on a fresh square DynamicTexture and wires it up as
@@ -104,6 +170,10 @@ interface Remote {
   raisedHand?: boolean;
   badgePlane?: Mesh;
   badgeTexture?: DynamicTexture;
+  ai?: boolean;
+  nameTag?: Mesh;
+  nameTexture?: DynamicTexture;
+  bubble?: SpeechBubble;
 }
 
 /** Other players: created/destroyed from snapshots, smoothed toward the latest
@@ -112,6 +182,9 @@ export class RemotePlayers {
   private selfId = "";
   private readonly map = new Map<string, Remote>();
   private readonly bursts: EmoteBurst[] = [];
+  /** Lines for avatars that don't exist yet — a partner's greeting reaches us
+   * a tick before the snapshot that first contains the partner itself. */
+  private readonly pendingSpeech = new Map<string, string>();
 
   constructor(
     private readonly scene: Scene,
@@ -122,8 +195,11 @@ export class RemotePlayers {
     this.selfId = id;
   }
 
-  get count(): number {
-    return this.map.size;
+  /** Other people in the room — AI partners don't count. */
+  get humanCount(): number {
+    let n = 0;
+    for (const r of this.map.values()) if (!r.ai) n++;
+    return n;
   }
 
   /** Seat ids currently taken by other players — for the local click-to-sit
@@ -228,6 +304,64 @@ export class RemotePlayers {
     r.badgeTexture = paintIcon(this.scene, r.badgePlane, icon, 64, 48);
   }
 
+  /** "🤖 Emma" above an AI partner, drawn once when it first appears. */
+  private addNameTag(r: Remote, name: string): void {
+    const plane = makeTextPlane(this.scene, NAME_TAG_W, NAME_TAG_H);
+    plane.parent = r.node;
+    plane.position.set(0, NAME_TAG_Y, 0);
+    const w = 320;
+    const h = Math.round((w * NAME_TAG_H) / NAME_TAG_W);
+    r.nameTag = plane;
+    r.nameTexture = paintCanvas(this.scene, plane, w, h, (ctx) => {
+      ctx.fillStyle = "rgba(110, 86, 207, 0.85)";
+      roundRect(ctx, 2, 2, w - 4, h - 4, h / 2 - 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.font = `600 ${Math.round(h * 0.55)}px "Segoe UI Emoji", "Segoe UI", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`🤖 ${name}`, w / 2, h / 2 + 2, w - 24);
+    });
+  }
+
+  /** Show `text` in a speech bubble above `id` for a few seconds, replacing
+   * any bubble already there. No-op for an unknown id. */
+  showSpeech(id: string, text: string): void {
+    const r = this.map.get(id);
+    if (!r) {
+      this.pendingSpeech.set(id, text);
+      return;
+    }
+    this.clearBubble(r);
+    const plane = makeTextPlane(this.scene, BUBBLE_W, BUBBLE_H);
+    plane.parent = r.node;
+    plane.position.set(0, BUBBLE_Y, 0);
+    const w = BUBBLE_TEX_W;
+    const h = BUBBLE_TEX_H;
+    const texture = paintCanvas(this.scene, plane, w, h, (ctx) => {
+      ctx.font = `${BUBBLE_FONT_PX}px "Segoe UI", sans-serif`;
+      const pad = 28;
+      const lines = wrapText((s) => ctx.measureText(s).width, text, w - pad * 2, BUBBLE_MAX_LINES);
+      const lineH = BUBBLE_FONT_PX * 1.25;
+      const boxH = Math.min(h - 4, lines.length * lineH + pad * 1.5);
+      const top = h - boxH - 2; // grow upward from the bottom edge, toward the head
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      roundRect(ctx, 2, top, w - 4, boxH, 24);
+      ctx.fill();
+      ctx.fillStyle = "#1c1c1c";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      lines.forEach((ln, i) => ctx.fillText(ln, pad, top + pad * 0.75 + i * lineH));
+    });
+    r.bubble = { plane, texture, ageMs: 0 };
+  }
+
+  private clearBubble(r: Remote): void {
+    r.bubble?.texture.dispose();
+    r.bubble?.plane.dispose();
+    r.bubble = undefined;
+  }
+
   /** Show a transient emote above `id`'s avatar. No-op for an unknown id (e.g.
    * it arriving just after they left). */
   spawnEmote(id: string, emote: EmoteKind): void {
@@ -260,10 +394,16 @@ export class RemotePlayers {
         node.rotation.y = p.yaw;
         r = {
           node, tx: p.x, tz: p.z, tyaw: p.yaw, dyaw: p.yaw, seatId: p.seatId,
-          status: p.status, raisedHand: p.raisedHand,
+          status: p.status, raisedHand: p.raisedHand, ai: p.ai,
         };
         this.map.set(p.id, r);
         this.refreshBadge(r);
+        if (p.ai) this.addNameTag(r, p.name);
+        const pending = this.pendingSpeech.get(p.id);
+        if (pending !== undefined) {
+          this.pendingSpeech.delete(p.id);
+          this.showSpeech(p.id, pending);
+        }
       } else {
         r.tx = p.x;
         r.tz = p.z;
@@ -285,6 +425,7 @@ export class RemotePlayers {
   }
 
   remove(id: string): void {
+    this.pendingSpeech.delete(id);
     const r = this.map.get(id);
     if (r) {
       this.disposeRemote(r);
@@ -297,6 +438,9 @@ export class RemotePlayers {
     r.videoPlane?.dispose();
     r.badgeTexture?.dispose();
     r.badgePlane?.dispose();
+    r.nameTexture?.dispose();
+    r.nameTag?.dispose();
+    this.clearBubble(r);
     r.node.dispose();
   }
 
@@ -320,6 +464,15 @@ export class RemotePlayers {
         r.dyaw += delta * a;
         r.node.rotation.y = r.dyaw;
         moving = true;
+      }
+
+      // A bubble needs no animation, just one more frame when it expires.
+      if (r.bubble) {
+        r.bubble.ageMs += dt * 1000;
+        if (r.bubble.ageMs >= BUBBLE_MS) {
+          this.clearBubble(r);
+          moving = true;
+        }
       }
     }
 

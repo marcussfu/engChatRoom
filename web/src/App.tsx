@@ -3,6 +3,7 @@ import { Game } from "./engine/Game";
 import type { MediaStatus } from "./media/livekit";
 import type { ConnStatus } from "./net/socket";
 import type { SessionState, TopicCard } from "./net/types";
+import { AiPartnerPanel, type AiLine, type AiPartnerInfo } from "./ui/AiPartnerPanel";
 import { Chat, type ChatEntry } from "./ui/Chat";
 import { DeviceMenu } from "./ui/DeviceMenu";
 import { HostConsole } from "./ui/HostConsole";
@@ -29,6 +30,7 @@ function zoneLabel(zoneId: string): string {
 }
 
 const MAX_CHAT_HISTORY = 100;
+const MAX_AI_LINES = 100;
 const NOTICE_MS = 8000;
 
 export function App() {
@@ -55,6 +57,32 @@ export function App() {
   const [topicCard, setTopicCard] = useState<TopicCard | null>(null);
   const [screenEmbed, setScreenEmbed] = useState<string | null>(null);
   const screenOverlayRef = useRef<HTMLDivElement>(null);
+  const [aiPartner, setAiPartner] = useState<AiPartnerInfo | null>(null);
+  const [aiLines, setAiLines] = useState<AiLine[]>([]);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+
+  const addAiLine = useCallback((line: AiLine) => {
+    setAiLines((prev) => [...prev, line].slice(-MAX_AI_LINES));
+  }, []);
+
+  const onAiClick = (): void => {
+    if (aiPartner) {
+      setAiOpen((o) => !o);
+      return;
+    }
+    setAiError(gameRef.current?.summonAiPartner() ?? null);
+    setAiOpen(true);
+  };
+
+  // The server drops a partner when its owner disconnects, so a reconnect
+  // always starts without one.
+  useEffect(() => {
+    if (status === "closed") {
+      setAiPartner(null);
+      setAiOpen(false);
+    }
+  }, [status]);
 
   const showNotice = useCallback((n: Notice) => {
     setNotice(n);
@@ -101,6 +129,22 @@ export function App() {
         });
       },
       onHostResult: (ok, error) => setHostResult({ ok, error }),
+      onAiPartner: (m) => {
+        if (m.error) {
+          setAiError(m.error);
+          return;
+        }
+        setAiError(null);
+        if (m.id) {
+          setAiPartner({ id: m.id, name: m.name ?? "AI", blurb: m.body ?? "" });
+          setAiLines([]);
+          setAiOpen(true);
+        } else {
+          setAiPartner(null);
+          setAiOpen(false);
+        }
+      },
+      onAiSay: (m) => addAiLine({ fromMe: false, text: m.body, ts: m.ts }),
       onTopicBoardClick: setTopicCard,
       onFeaturedEmbed: setScreenEmbed,
       onChat: (msg) => {
@@ -120,7 +164,7 @@ export function App() {
       game.dispose();
       gameRef.current = null;
     };
-  }, [showNotice]);
+  }, [showNotice, addAiLine]);
 
   return (
     <>
@@ -168,7 +212,20 @@ export function App() {
       <SessionPanel session={session} clockOffsetMs={clockOffset} />
       <RoundNotice notice={notice} />
       <HostConsole game={gameRef.current} session={session} result={hostResult} />
-      <StatusBar game={gameRef.current} />
+      <StatusBar game={gameRef.current} aiActive={aiPartner !== null} onAiClick={onAiClick} />
+      <AiPartnerPanel
+        partner={aiPartner}
+        lines={aiLines}
+        error={aiError}
+        open={aiOpen}
+        onSend={(body) => {
+          setAiError(null);
+          addAiLine({ fromMe: true, text: body, ts: Date.now() });
+          gameRef.current?.sayToAiPartner(body);
+        }}
+        onDismiss={() => gameRef.current?.dismissAiPartner()}
+        onClose={() => setAiOpen(false)}
+      />
       <Chat messages={messages} onSend={(body) => gameRef.current?.sendChat(body)} />
       <TopicLightbox card={topicCard} onClose={() => setTopicCard(null)} />
     </>

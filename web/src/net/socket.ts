@@ -1,4 +1,4 @@
-import type { ClientMsg, EmoteKind, HostMsg, InputMsg, ServerMsg } from "./types";
+import type { AiMsg, ClientMsg, EmoteKind, HostMsg, InputMsg, ServerMsg } from "./types";
 
 export type ConnStatus = "connecting" | "open" | "closed";
 
@@ -11,6 +11,8 @@ export interface NetHandlers {
   onSession?: (msg: Extract<ServerMsg, { t: "session" }>) => void;
   onHostResult?: (msg: Extract<ServerMsg, { t: "hostResult" }>) => void;
   onEmote?: (msg: Extract<ServerMsg, { t: "emote" }>) => void;
+  onAiPartner?: (msg: Extract<ServerMsg, { t: "aiPartner" }>) => void;
+  onAiSay?: (msg: Extract<ServerMsg, { t: "aiSay" }>) => void;
 }
 
 const DEFAULT_URL = "ws://localhost:8787/ws";
@@ -87,6 +89,12 @@ export class Net {
         case "emote":
           this.h.onEmote?.(msg);
           break;
+        case "aiPartner":
+          this.h.onAiPartner?.(msg);
+          break;
+        case "aiSay":
+          this.h.onAiSay?.(msg);
+          break;
       }
     };
 
@@ -116,6 +124,10 @@ export class Net {
 
   sendEmote(emote: EmoteKind): void {
     this.send({ t: "emote", emote });
+  }
+
+  sendAi(msg: AiMsg): void {
+    this.send(msg);
   }
 
   private send(msg: ClientMsg): void {

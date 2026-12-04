@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	mrand "math/rand"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/marcussfu/engchatroom/realtime/internal/ai"
 	"github.com/marcussfu/engchatroom/realtime/internal/event"
 	"github.com/marcussfu/engchatroom/realtime/internal/protocol"
 )
@@ -49,8 +51,13 @@ type Room struct {
 	session *event.Session
 	hostKey string
 
+	// brain answers for every AI partner (see partner.go).
+	brain ai.Brain
+
 	mu       sync.RWMutex
 	clients  map[*Client]struct{}
+	partners map[string]*partner // AI partners, keyed by owner's player id
+	rng      *mrand.Rand         // persona draws; guarded by mu
 	colorSeq int
 	dirty    bool // state changed since the last broadcast
 }
@@ -62,7 +69,10 @@ func NewRoom(tickRate int) *Room {
 	return &Room{
 		tickRate: tickRate,
 		clients:  make(map[*Client]struct{}),
+		partners: make(map[string]*partner),
+		rng:      mrand.New(mrand.NewSource(time.Now().UnixNano())),
 		session:  &event.Session{},
+		brain:    ai.EchoBrain{},
 	}
 }
 
@@ -114,9 +124,12 @@ func (r *Room) broadcastSnapshot() {
 	if !r.dirty || len(r.clients) == 0 {
 		return
 	}
-	players := make([]protocol.PlayerState, 0, len(r.clients))
+	players := make([]protocol.PlayerState, 0, len(r.clients)+len(r.partners))
 	for c := range r.clients {
 		players = append(players, c.state)
+	}
+	for _, p := range r.partners {
+		players = append(players, p.state)
 	}
 	r.dirty = false
 
@@ -273,6 +286,7 @@ func (r *Room) ServeWS(w http.ResponseWriter, req *http.Request) {
 	cancel()
 	r.remove(client)
 	r.broadcastCtl(protocol.ServerMsg{T: "leave", ID: id})
+	r.removePartner(id) // a partner leaves with its owner
 	conn.Close(websocket.StatusNormalClosure, "")
 	log.Printf("leave %s (%d online)", id, r.count())
 }

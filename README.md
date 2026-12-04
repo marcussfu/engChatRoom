@@ -126,6 +126,17 @@ A small toolbar at the bottom-center of the screen, needing no LiveKit or setup 
 Avatars are still placeholder capsules with no skeleton, so status/emotes are drawn as a small
 icon above the head rather than an actual animation.
 
+### AI partner (in progress)
+
+Click **🤖 Summon AI partner** in the bottom toolbar and an AI partner with a random persona sits
+down across the table from you (or at the nearest free seat within 4m) with a name tag above its
+head. Everyone sees it sitting there, but the conversation is private: only you see the chat panel
+on the right and the speech bubble above its head. **👋 End conversation** sends it away, and it
+also leaves if you disconnect.
+
+For now (milestone M1) the partner just repeats what you say. It doesn't call any AI model yet, so
+no API key is needed. Connecting it to Claude is the next milestone.
+
 ### Sofas / broadcast zone
 
 - There are a few 3-seat sofas along the west wall (the board wall); click to sit down the same way

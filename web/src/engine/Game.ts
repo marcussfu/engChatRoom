@@ -12,7 +12,8 @@ import "@babylonjs/core/Culling/ray"; // enables scene.pick for click-to-move
 import { Media, type MediaStatus } from "../media/livekit";
 import { Net, resolveRealtimeUrl, type ConnStatus } from "../net/socket";
 import { fetchLiveKitToken } from "../net/tokenClient";
-import type { Anim, ChatMsg, EmoteKind, PlayerStatus, SessionState, TopicCard } from "../net/types";
+import type { AiPartnerMsg, AiSayMsg, Anim, ChatMsg, EmoteKind, PlayerStatus, SessionState, TopicCard } from "../net/types";
+import { pickPartnerSeat } from "./aiSeat";
 import { CameraRig } from "./cameraRig";
 import { buildEnvironment, ROOM_HALF_X, ROOM_HALF_Z, type SeatMarker, type ZoneMarker } from "./environment";
 import { homographyToCssMatrix3d, solveHomography, type Point } from "./homography";
@@ -95,6 +96,10 @@ export interface GameOptions {
   onHostResult?: (ok: boolean, error?: string) => void;
   /** A wall TOPIC board was clicked — open its lightbox with the full card. */
   onTopicBoardClick?: (card: TopicCard) => void;
+  /** Our AI partner arrived, left, or a request about it failed (see AiPartnerMsg). */
+  onAiPartner?: (msg: AiPartnerMsg) => void;
+  /** Our AI partner said something (also shown as a bubble above it). */
+  onAiSay?: (msg: AiSayMsg) => void;
 }
 
 const DEFAULT_STATUS: PlayerStatus = "present";
@@ -117,6 +122,7 @@ export class Game {
   private readonly zones: ZoneMarker[];
   private readonly seatByMesh = new Map<string, SeatMarker>();
   private readonly seatById = new Map<string, SeatMarker>();
+  private readonly seats: SeatMarker[];
   private readonly tableCount: number;
   private readonly sessionBoards: SessionBoards;
   private session: SessionState | null = null;
@@ -169,6 +175,7 @@ export class Game {
     ).then((nav) => {
       this.navMesh = nav;
     });
+    this.seats = env.seats;
     for (const seat of env.seats) {
       this.seatByMesh.set(`seat${seat.id}`, seat);
       this.seatById.set(seat.id, seat);
@@ -213,7 +220,7 @@ export class Game {
         },
         onSnapshot: (m) => {
           this.remotes.applySnapshot(m.players);
-          this.opts.onOnlineCount?.(m.players.length);
+          this.opts.onOnlineCount?.(m.players.filter((p) => !p.ai).length);
           if (import.meta.env.DEV) {
             console.info(
               "[net] snapshot",
@@ -224,7 +231,7 @@ export class Game {
         },
         onLeave: (id) => {
           this.remotes.remove(id);
-          this.opts.onOnlineCount?.(this.remotes.count + 1);
+          this.opts.onOnlineCount?.(this.remotes.humanCount + 1);
           if (import.meta.env.DEV) console.info("[net] leave", id);
           this.bump();
         },
@@ -249,6 +256,12 @@ export class Game {
           // reason to wait a network round trip to see your own wave) — so
           // this only needs to handle everyone else's.
           if (m.id !== this.selfId) this.remotes.spawnEmote(m.id, m.emote);
+          this.bump();
+        },
+        onAiPartner: (m) => this.opts.onAiPartner?.(m),
+        onAiSay: (m) => {
+          this.remotes.showSpeech(m.id, m.body);
+          this.opts.onAiSay?.(m);
           this.bump();
         },
       },
@@ -444,6 +457,39 @@ export class Game {
     this.net.sendEmote(emote);
     this.remotes.spawnEmoteAt(new Vector3(this.local.x, 0, this.local.z), emote);
     this.bump();
+  }
+
+  // --- AI partner (docs/PLAN.md §8.2) -------------------------------------
+
+  /** Ask the server for an AI partner, seated across the table from us (or
+   * at the nearest free seat — see pickPartnerSeat). Returns an error message
+   * when there's nowhere for it to sit; the server's answer otherwise arrives
+   * via onAiPartner. */
+  summonAiPartner(): string | null {
+    const pick = pickPartnerSeat(this.seats, this.remotes.occupiedSeats(), {
+      x: this.local.x,
+      z: this.local.z,
+      seatId: this.local.seatId,
+    });
+    if (!pick) return "附近沒有空位 — 先坐到有空位的桌子旁再呼叫";
+    this.net.sendAi({
+      t: "ai",
+      action: "summon",
+      seatId: pick.seat.id,
+      x: round(pick.seat.x),
+      z: round(pick.seat.z),
+      yaw: round(pick.yaw),
+    });
+    return null;
+  }
+
+  sayToAiPartner(body: string): void {
+    const trimmed = body.trim();
+    if (trimmed) this.net.sendAi({ t: "ai", action: "say", body: trimmed });
+  }
+
+  dismissAiPartner(): void {
+    this.net.sendAi({ t: "ai", action: "dismiss" });
   }
 
   // --- Language-exchange session ------------------------------------------

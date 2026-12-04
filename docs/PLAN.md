@@ -471,6 +471,33 @@
 >   Sonnet 5.5 約 $0.15–0.25、Haiku 5.5 約 $0.01（估算，視 prompt 與對話長度而定）。
 >   建議：**M1 不呼叫 API、不用付錢，可先開工**；M2 前再儲值，開發期可先用 Haiku 5.5 測，品質
 >   不夠再換（只改一個設定值）。使用者尚未決定模型、也還沒有 API key。
+> - 2026-12-04：**AI 對話夥伴 M1 完成（程式碼）**——不接 LLM 的「人偶」版，打通 protocol/座位/
+>   廣播/前端。對話顯示使用者沒回覆，照建議走**方案 A**（頭上泡泡 + 私人面板）。
+>   **Go**：新套件 `internal/ai`——`Persona`（隨機名字/國家/2 個興趣，可注入 seed 測試）、`Brain`
+>   介面（`Greeting`/`Reply`）+ `EchoBrain`（原樣回話，M2 換成 Claude）。`internal/game/partner.go`
+>   ——AI 是 server-side entity：`Room.partners`（以 owner id 為 key、受 `mu` 保護）併進 snapshot
+>   （`PlayerState.AI=true`、固定紫色 `#6e56cf`），所有人看得到它坐著；對話訊息 `aiPartner`/`aiSay`
+>   **只送 owner**。新 client 訊息 `{"t":"ai","action":"summon"|"say"|"dismiss"}`。
+>   **座位由 client 選**（server 沒有座位表，座位只在 `environment.ts`）：summon 帶 seatId+x/z/yaw，
+>   server 只驗證座位沒人（真人或 AI）、座標在房間內、每人最多一位夥伴。owner 斷線或按「結束對話」
+>   → AI 離場（broadcast `leave`）。persona/history 只在 owner 的 readPump goroutine 碰，不需鎖；
+>   brain 呼叫目前**同步**在 readPump 裡——M1 的 echo 沒差，**M2 接真 LLM 時要改成 goroutine**，
+>   否則等回話的幾秒內該玩家的移動輸入會卡住。對話紀錄上限 40 句（`maxPartnerTurns`）。
+>   **前端**：`engine/aiSeat.ts` `pickPartnerSeat`——坐在桌邊就選對面那張（沿用座位 yaw），被佔或
+>   在沙發/站著就選 4m 內最近的空位並轉向使用者，都沒有就提示「附近沒有空位」；`engine/textWrap.ts`
+>   泡泡斷行；`remotePlayers.ts` 加 AI 名牌「🤖 Emma」+ 對話泡泡（9 秒消失；招呼語比 AI 第一次出現
+>   在 snapshot 早一個 tick 到，所以先暫存 `pendingSpeech`）；線上人數不算 AI；底部工具列加
+>   「🤖 呼叫 AI 夥伴」，右側中間 `AiPartnerPanel` 私人對話面板；斷線重連時清掉前端的夥伴狀態。
+>   **測試**：Go 新增 `internal/ai` 3 個 + `partner_test.go` 6 個（召喚後別人看得到、對話只給 owner、
+>   各種拒絕、沒夥伴就說話、結束對話後座位釋放、owner 斷線 AI 跟著走）；vitest 新增 `aiSeat` 7 個、
+>   `textWrap` 5 個。全綠：realtime `gofmt`/`vet`/`test`（連跑 3 次）、web `typecheck`/`lint`/
+>   `vitest(41)`/`build`。注意：第一次跑整套 `go test ./...` 時 `internal/game` 失敗過一次（那次
+>   整體跑了 34 秒、livekit 套件也慢到 44 秒，像是機器當下很卡），失敗訊息沒留住；之後單獨跑 8 次、
+>   整套跑 3 次都通過，目前判斷是偶發，但若 CI 再出現要回頭查。本機 Go 沒有 cgo，`-race` 跑不了。
+>   **還沒瀏覽器實測**。
+>   **下次接續**：(1) 瀏覽器實測 M1——坐到桌邊按「🤖 呼叫 AI 夥伴」→ AI 坐對面、頭上名牌、招呼語
+>   泡泡、面板打字有 echo、另一個分頁看得到 AI 但看不到對話、「結束對話」後 AI 消失、站著/坐沙發
+>   召喚、附近沒空位的提示；(2) 決定模型與 API key 後進 M2（記得把 brain 呼叫移到 goroutine）。
 
 ## Context（為什麼做這個）
 

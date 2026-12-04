@@ -24,6 +24,11 @@ const (
 	// §一.A "spawn points").
 	spawnX = 12
 	spawnZ = 0
+
+	// roomHalfX/roomHalfZ mirror web/src/engine/environment.ts's ROOM_HALF_X/Z
+	// — the walkable rectangle, used to sanity-check client-chosen positions.
+	roomHalfX = 14
+	roomHalfZ = 10
 )
 
 // Client is one connected browser. Its state is owned by the Room; the Room's
@@ -135,6 +140,8 @@ func (c *Client) readPump(ctx context.Context) {
 			})
 		case "host":
 			c.room.handleHost(c, msg)
+		case "ai":
+			c.room.handleAI(c, msg)
 		default:
 			// ignore unknown message types for forward-compat
 		}

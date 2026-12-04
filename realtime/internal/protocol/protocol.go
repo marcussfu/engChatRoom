@@ -37,6 +37,9 @@ const (
 //	{"t":"host","action":"start","key":"...","rounds":4,"roundSeconds":900,"topics":["Food"]}
 //	{"t":"host","action":"next"|"end","key":"..."}
 //	{"t":"host","action":"extend","key":"...","seconds":120}
+//	{"t":"ai","action":"summon","seatId":"3w","x":-6.05,"z":-2,"yaw":-1.57}
+//	{"t":"ai","action":"say","body":"I love hiking"}
+//	{"t":"ai","action":"dismiss"}
 type ClientMsg struct {
 	T      string  `json:"t"`
 	Name   string  `json:"name"`
@@ -66,6 +69,11 @@ type ClientMsg struct {
 	// Index is action "feature"'s argument: 1-3 picks which of
 	// SessionState.Topics to feature on the wall's big board, 0 clears it.
 	Index int `json:"index"`
+
+	// AI partner ("ai" messages) reuse Action, plus SeatID/X/Z/Yaw for
+	// "summon" (where the partner should sit — the server has no seat map, so
+	// the client picks the seat; see internal/game/partner.go) and Body for
+	// "say".
 }
 
 // SessionState is the language-exchange session as every client sees it.
@@ -123,6 +131,8 @@ type PlayerState struct {
 	SeatID     string  `json:"seatId,omitempty"`
 	Status     string  `json:"status,omitempty"`
 	RaisedHand bool    `json:"raisedHand,omitempty"`
+	// AI marks a summoned AI partner (docs/PLAN.md §8.2) rather than a person.
+	AI bool `json:"ai,omitempty"`
 }
 
 // ServerMsg is anything the server sends to the browser.
@@ -134,6 +144,14 @@ type PlayerState struct {
 //	{"t":"emote","id":"ab12","emote":"wave","ts":1234567890123}
 //	{"t":"session","session":{...},"now":1234567890123}
 //	{"t":"hostResult","ok":true}  /  {"t":"hostResult","error":"wrong host key"}
+//
+// AI partner messages go to the partner's owner only — the conversation is
+// private to them (docs/PLAN.md 2026-12-02, display option A):
+//
+//	{"t":"aiPartner","id":"cd34","name":"Emma","body":"From Canada · likes hiking, jazz"}
+//	{"t":"aiPartner"}                          (the partner is gone)
+//	{"t":"aiPartner","error":"that seat is taken"}
+//	{"t":"aiSay","id":"cd34","name":"Emma","body":"Hi! I'm Emma…","ts":1234567890123}
 type ServerMsg struct {
 	T        string        `json:"t"`
 	ID       string        `json:"id,omitempty"`

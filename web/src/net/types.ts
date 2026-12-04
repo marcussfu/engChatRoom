@@ -22,6 +22,8 @@ export interface PlayerState {
   seatId?: string;
   status?: PlayerStatus;
   raisedHand?: boolean;
+  /** A summoned AI partner (docs/PLAN.md §8.2) rather than a person. */
+  ai?: boolean;
 }
 
 export interface WelcomeMsg {
@@ -109,6 +111,27 @@ export interface EmoteMsg {
   ts: number;
 }
 
+/** Our AI partner's status; only its owner receives these. With `error` set,
+ * a request failed and the partner state is unchanged. Otherwise `id` present
+ * means a partner is with us (`name`, plus a persona blurb in `body`), absent
+ * means it's gone. */
+export interface AiPartnerMsg {
+  t: "aiPartner";
+  id?: string;
+  name?: string;
+  body?: string;
+  error?: string;
+}
+
+/** A line our AI partner said — owner only, like AiPartnerMsg. */
+export interface AiSayMsg {
+  t: "aiSay";
+  id: string;
+  name: string;
+  body: string;
+  ts: number;
+}
+
 export type ServerMsg =
   | WelcomeMsg
   | SnapshotMsg
@@ -116,7 +139,9 @@ export type ServerMsg =
   | ChatMsg
   | SessionMsg
   | HostResultMsg
-  | EmoteMsg;
+  | EmoteMsg
+  | AiPartnerMsg
+  | AiSayMsg;
 
 export interface JoinMsg {
   t: "join";
@@ -161,4 +186,11 @@ export type HostMsg =
   /** index 1-3 features that TOPIC board on the wall's big board; 0 clears it. */
   | { t: "host"; action: "feature"; key: string; index: number };
 
-export type ClientMsg = JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg;
+/** AI partner commands. The server has no seat map, so "summon" carries the
+ * seat (and the pose to sit in) the client picked — see engine/aiSeat.ts. */
+export type AiMsg =
+  | { t: "ai"; action: "summon"; seatId: string; x: number; z: number; yaw: number }
+  | { t: "ai"; action: "say"; body: string }
+  | { t: "ai"; action: "dismiss" };
+
+export type ClientMsg = JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg | AiMsg;
