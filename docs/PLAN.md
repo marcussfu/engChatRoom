@@ -498,6 +498,9 @@
 >   **下次接續**：(1) 瀏覽器實測 M1——坐到桌邊按「🤖 呼叫 AI 夥伴」→ AI 坐對面、頭上名牌、招呼語
 >   泡泡、面板打字有 echo、另一個分頁看得到 AI 但看不到對話、「結束對話」後 AI 消失、站著/坐沙發
 >   召喚、附近沒空位的提示；(2) 決定模型與 API key 後進 M2（記得把 brain 呼叫移到 goroutine）。
+>   **狀態**：M1 已 commit（`3004888`），連同前兩個 docs checkpoint（`e10bdc3`、`afb1283`）都**還沒
+>   push**，等使用者說要 push 再推。PLAN §8 的模型名稱（Sonnet 5 / Haiku 4.5 / Opus 5）已過時，
+>   M2 開始時改成 5.5 世代（`claude-opus-5-5` / `claude-sonnet-5-5` / `claude-haiku-5-5`）。
 
 ## Context（為什麼做這個）
 
