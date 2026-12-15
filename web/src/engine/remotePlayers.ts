@@ -3,6 +3,7 @@ import {
   DynamicTexture,
   Mesh,
   MeshBuilder,
+  type Node,
   StandardMaterial,
   TransformNode,
   Vector3,
@@ -156,6 +157,8 @@ const VIDEO_PLANE_HEIGHT = 0.68; // ~4:3, a reasonable webcam/screen default
 const VIDEO_PLANE_Y = AVATAR_HEIGHT + 0.35;
 
 interface Remote {
+  /** The latest snapshot entry — what the profile card shows. */
+  state: PlayerState;
   node: TransformNode;
   tx: number;
   tz: number;
@@ -200,6 +203,20 @@ export class RemotePlayers {
     let n = 0;
     for (const r of this.map.values()) if (!r.ai) n++;
     return n;
+  }
+
+  /** The latest state of another player (or AI partner), if they're here. */
+  player(id: string): PlayerState | undefined {
+    return this.map.get(id)?.state;
+  }
+
+  /** Which player a picked mesh belongs to — any part of their avatar,
+   * including the badge or video billboard above it. Null for anything else. */
+  idForMesh(mesh: Node | null): string | null {
+    for (let n: Node | null = mesh; n; n = n.parent) {
+      for (const [id, r] of this.map) if (r.node === n) return id;
+    }
+    return null;
   }
 
   /** Seat ids currently taken by other players — for the local click-to-sit
@@ -393,7 +410,7 @@ export class RemotePlayers {
         node.position.set(p.x, 0, p.z);
         node.rotation.y = p.yaw;
         r = {
-          node, tx: p.x, tz: p.z, tyaw: p.yaw, dyaw: p.yaw, seatId: p.seatId,
+          state: p, node, tx: p.x, tz: p.z, tyaw: p.yaw, dyaw: p.yaw, seatId: p.seatId,
           status: p.status, raisedHand: p.raisedHand, ai: p.ai,
         };
         this.map.set(p.id, r);
@@ -405,6 +422,7 @@ export class RemotePlayers {
           this.showSpeech(p.id, pending);
         }
       } else {
+        r.state = p;
         r.tx = p.x;
         r.tz = p.z;
         r.tyaw = p.yaw;

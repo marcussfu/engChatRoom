@@ -40,6 +40,7 @@ const (
 //	{"t":"ai","action":"summon","seatId":"3w","x":-6.05,"z":-2,"yaw":-1.57}
 //	{"t":"ai","action":"say","body":"I love hiking"}
 //	{"t":"ai","action":"dismiss"}
+//	{"t":"dm","to":"ab12","body":"hi!"}
 type ClientMsg struct {
 	T      string  `json:"t"`
 	Name   string  `json:"name"`
@@ -73,7 +74,10 @@ type ClientMsg struct {
 	// AI partner ("ai" messages) reuse Action, plus SeatID/X/Z/Yaw for
 	// "summon" (where the partner should sit — the server has no seat map, so
 	// the client picks the seat; see internal/game/partner.go) and Body for
-	// "say".
+	// "say". The owner must be seated to summon one.
+
+	// To is a private message's recipient ("dm"); the text rides Body.
+	To string `json:"to"`
 }
 
 // SessionState is the language-exchange session as every client sees it.
@@ -133,6 +137,10 @@ type PlayerState struct {
 	RaisedHand bool    `json:"raisedHand,omitempty"`
 	// AI marks a summoned AI partner (docs/PLAN.md §8.2) rather than a person.
 	AI bool `json:"ai,omitempty"`
+	// Owner and Blurb are set on AI partners only: who summoned it, and its
+	// persona ("From Canada · likes hiking, jazz") for anyone's profile card.
+	Owner string `json:"owner,omitempty"`
+	Blurb string `json:"blurb,omitempty"`
 }
 
 // ServerMsg is anything the server sends to the browser.
@@ -152,6 +160,12 @@ type PlayerState struct {
 //	{"t":"aiPartner"}                          (the partner is gone)
 //	{"t":"aiPartner","error":"that seat is taken"}
 //	{"t":"aiSay","id":"cd34","name":"Emma","body":"Hi! I'm Emma…","ts":1234567890123}
+//
+// A private message goes to its recipient and is echoed back to its sender
+// (id/name = sender, to = recipient); a failed send tells the sender only:
+//
+//	{"t":"dm","id":"ab12","name":"marcus","to":"ef56","body":"hi!","ts":1234567890123}
+//	{"t":"dm","to":"ef56","error":"that person has left"}
 type ServerMsg struct {
 	T        string        `json:"t"`
 	ID       string        `json:"id,omitempty"`
@@ -162,6 +176,8 @@ type ServerMsg struct {
 	Body     string        `json:"body,omitempty"`
 	Ts       int64         `json:"ts,omitempty"`
 	Emote    string        `json:"emote,omitempty"`
+	// To is a private message's recipient ("dm" only).
+	To string `json:"to,omitempty"`
 
 	Session *SessionState `json:"session,omitempty"`
 	// Now is the server's unix-ms clock when the message was built, so a client

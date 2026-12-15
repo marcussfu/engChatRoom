@@ -12,8 +12,9 @@ import "@babylonjs/core/Culling/ray"; // enables scene.pick for click-to-move
 import { Media, type MediaStatus } from "../media/livekit";
 import { Net, resolveRealtimeUrl, type ConnStatus } from "../net/socket";
 import { fetchLiveKitToken } from "../net/tokenClient";
-import type { AiPartnerMsg, AiSayMsg, Anim, ChatMsg, EmoteKind, PlayerStatus, SessionState, TopicCard } from "../net/types";
+import type { AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, PlayerStatus, SessionState, TopicCard } from "../net/types";
 import { pickPartnerSeat } from "./aiSeat";
+import { buildProfile, type PlayerProfile } from "./profile";
 import { CameraRig } from "./cameraRig";
 import { buildEnvironment, ROOM_HALF_X, ROOM_HALF_Z, type SeatMarker, type ZoneMarker } from "./environment";
 import { homographyToCssMatrix3d, solveHomography, type Point } from "./homography";
@@ -100,6 +101,14 @@ export interface GameOptions {
   onAiPartner?: (msg: AiPartnerMsg) => void;
   /** Our AI partner said something (also shown as a bubble above it). */
   onAiSay?: (msg: AiSayMsg) => void;
+  /** We sat down (true) or stood up (false) — summoning an AI partner needs a seat. */
+  onSeated?: (seated: boolean) => void;
+  /** Someone's avatar was clicked: their profile, for the people window. */
+  onProfile?: (profile: PlayerProfile) => void;
+  /** A private message to or from us (see DmMsg). */
+  onDm?: (msg: DmMsg) => void;
+  /** A player or AI partner left the room. */
+  onPlayerLeave?: (id: string) => void;
 }
 
 const DEFAULT_STATUS: PlayerStatus = "present";
@@ -136,6 +145,7 @@ export class Game {
   private lastSendAt = 0;
   private lastSentAnim: Anim = "idle";
   private zoneId: string | undefined;
+  private seated = false;
   private inBroadcastZone = false;
   private screenOverlay: HTMLElement | null = null;
   private screenEmbedUrl: string | null = null;
@@ -231,6 +241,7 @@ export class Game {
         },
         onLeave: (id) => {
           this.remotes.remove(id);
+          this.opts.onPlayerLeave?.(id);
           this.opts.onOnlineCount?.(this.remotes.humanCount + 1);
           if (import.meta.env.DEV) console.info("[net] leave", id);
           this.bump();
@@ -264,6 +275,7 @@ export class Game {
           this.opts.onAiSay?.(m);
           this.bump();
         },
+        onDm: (m) => this.opts.onDm?.(m),
       },
       this.wsUrl,
     );
@@ -302,6 +314,11 @@ export class Game {
     if (zoneChanged) {
       this.zoneId = zoneId;
       this.opts.onZone?.(zoneId ?? null);
+    }
+    const seated = this.local.seatId !== undefined;
+    if (seated !== this.seated) {
+      this.seated = seated;
+      this.opts.onSeated?.(seated);
     }
     const inBroadcast = this.isInBroadcastZone(this.local.x, this.local.z);
     if (inBroadcast !== this.inBroadcastZone) {
@@ -466,6 +483,8 @@ export class Game {
    * when there's nowhere for it to sit; the server's answer otherwise arrives
    * via onAiPartner. */
   summonAiPartner(): string | null {
+    // The server enforces this too; checking here just answers instantly.
+    if (!this.local.seatId) return "先坐到座位上，才能呼叫 AI 夥伴";
     const pick = pickPartnerSeat(this.seats, this.remotes.occupiedSeats(), {
       x: this.local.x,
       z: this.local.z,
@@ -490,6 +509,23 @@ export class Game {
 
   dismissAiPartner(): void {
     this.net.sendAi({ t: "ai", action: "dismiss" });
+  }
+
+  /** A private message to player `to`; our copy comes back via onDm. */
+  sendDm(to: string, body: string): void {
+    this.net.sendDm(to, body);
+  }
+
+  /** The current profile of player `id`, or null if they aren't here. */
+  profileOf(id: string): PlayerProfile | null {
+    const p = this.remotes.player(id);
+    if (!p) return null;
+    return buildProfile(
+      p,
+      this.selfId,
+      (seatId) => this.seatById.get(seatId),
+      (pid) => this.remotes.player(pid),
+    );
   }
 
   // --- Language-exchange session ------------------------------------------
@@ -687,6 +723,13 @@ export class Game {
     if (info.type === PointerEventTypes.POINTERPICK && !this.rig.firstPerson) {
       const pick = info.pickInfo;
       const mesh = pick?.hit ? pick.pickedMesh : null;
+
+      const clickedId = this.remotes.idForMesh(mesh);
+      const profile = clickedId ? this.profileOf(clickedId) : null;
+      if (profile) {
+        this.opts.onProfile?.(profile);
+        return;
+      }
 
       const topicIndex = mesh ? this.sessionBoards.topicIndexForMesh(mesh.name) : null;
       const isFeaturedBoard = mesh ? this.sessionBoards.isFeaturedBoardMesh(mesh.name) : false;

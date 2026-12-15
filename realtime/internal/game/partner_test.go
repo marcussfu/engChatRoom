@@ -24,6 +24,13 @@ func startRoom(t *testing.T) (context.Context, string) {
 	return ctx, "ws" + strings.TrimPrefix(srv.URL, "http")
 }
 
+// sit puts c in seatID. A connection's messages are handled in order, so a
+// summon written right after this already sees the owner seated.
+func sit(t *testing.T, ctx context.Context, c *websocket.Conn, seatID string) {
+	t.Helper()
+	writeMsg(t, ctx, c, protocol.ClientMsg{T: "input", X: -4.6, Z: -2, SeatID: seatID})
+}
+
 func summonMsg(seatID string) protocol.ClientMsg {
 	return protocol.ClientMsg{T: "ai", Action: "summon", SeatID: seatID, X: -6.05, Z: -2, Yaw: -1.57}
 }
@@ -56,6 +63,7 @@ func TestSummonSeatsAPartnerEveryoneSees(t *testing.T) {
 	readMsg(t, ctx, a) // welcome
 	readMsg(t, ctx, b) // welcome
 
+	sit(t, ctx, a, "3e")
 	writeMsg(t, ctx, a, summonMsg("3w"))
 
 	created := findMsg(t, ctx, a, "aiPartner")
@@ -71,6 +79,10 @@ func TestSummonSeatsAPartnerEveryoneSees(t *testing.T) {
 	if seen.ID != created.ID || seen.SeatID != "3w" || seen.Name != created.Name || seen.X != -6.05 {
 		t.Fatalf("b saw partner %+v, want id=%s seat=3w at the requested pose", seen, created.ID)
 	}
+	// Everyone can read who it belongs to and who it is (the profile card).
+	if seen.Owner == "" || seen.Blurb != created.Body {
+		t.Fatalf("b saw partner %+v, want owner set and blurb %q", seen, created.Body)
+	}
 }
 
 func TestPartnerConversationIsPrivateToOwner(t *testing.T) {
@@ -82,6 +94,7 @@ func TestPartnerConversationIsPrivateToOwner(t *testing.T) {
 	readMsg(t, ctx, a) // welcome
 	readMsg(t, ctx, b) // welcome
 
+	sit(t, ctx, a, "3e")
 	writeMsg(t, ctx, a, summonMsg("3w"))
 	findMsg(t, ctx, a, "aiSay") // greeting
 	writeMsg(t, ctx, a, protocol.ClientMsg{T: "ai", Action: "say", Body: "I love hiking"})
@@ -118,6 +131,13 @@ func TestSummonRejections(t *testing.T) {
 	writeMsg(t, ctx, b, protocol.ClientMsg{T: "input", X: 1, Z: 1, SeatID: "5b"})
 	findPartnerOrSeat(t, ctx, a, "5b")
 
+	// a is still standing.
+	writeMsg(t, ctx, a, summonMsg("3w"))
+	if m := findMsg(t, ctx, a, "aiPartner"); m.Error != errNotSeated.Error() {
+		t.Fatalf("standing summon = %+v, want %q", m, errNotSeated)
+	}
+	sit(t, ctx, a, "3e")
+
 	cases := []struct {
 		name string
 		msg  protocol.ClientMsg
@@ -134,6 +154,7 @@ func TestSummonRejections(t *testing.T) {
 		}
 	}
 
+	sit(t, ctx, a, "3e")
 	writeMsg(t, ctx, a, summonMsg("3w"))
 	if m := findMsg(t, ctx, a, "aiPartner"); m.Error != "" {
 		t.Fatalf("valid summon failed: %+v", m)
@@ -187,6 +208,7 @@ func TestDismissRemovesPartner(t *testing.T) {
 	readMsg(t, ctx, a) // welcome
 	readMsg(t, ctx, b) // welcome
 
+	sit(t, ctx, a, "3e")
 	writeMsg(t, ctx, a, summonMsg("3w"))
 	created := findMsg(t, ctx, a, "aiPartner")
 	writeMsg(t, ctx, a, protocol.ClientMsg{T: "ai", Action: "dismiss"})
@@ -198,6 +220,7 @@ func TestDismissRemovesPartner(t *testing.T) {
 		t.Fatalf("owner got %+v, want an empty aiPartner (partner gone)", m)
 	}
 	// The seat is free again.
+	sit(t, ctx, a, "3e")
 	writeMsg(t, ctx, a, summonMsg("3w"))
 	if m := findMsg(t, ctx, a, "aiPartner"); m.Error != "" {
 		t.Fatalf("re-summon after dismiss failed: %+v", m)
@@ -212,6 +235,7 @@ func TestPartnerLeavesWithOwner(t *testing.T) {
 	readMsg(t, ctx, a) // welcome
 	readMsg(t, ctx, b) // welcome
 
+	sit(t, ctx, a, "3e")
 	writeMsg(t, ctx, a, summonMsg("3w"))
 	created := findMsg(t, ctx, a, "aiPartner")
 	_ = a.Close(websocket.StatusNormalClosure, "")

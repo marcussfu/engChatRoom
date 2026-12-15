@@ -31,6 +31,7 @@ const (
 )
 
 var (
+	errNotSeated      = errors.New("sit down first, then summon an AI partner")
 	errNeedSeat       = errors.New("pick a seat for your AI partner first")
 	errHasPartner     = errors.New("you already have an AI partner — say bye first")
 	errSeatTaken      = errors.New("that seat is taken")
@@ -75,7 +76,7 @@ func (r *Room) handleAI(c *Client, msg protocol.ClientMsg) {
 }
 
 func (r *Room) summonPartner(c *Client, msg protocol.ClientMsg) {
-	p, err := r.addPartner(c.state.ID, msg)
+	p, err := r.addPartner(c, msg)
 	if err != nil {
 		c.trySend(protocol.ServerMsg{T: "aiPartner", Error: err.Error()})
 		return
@@ -127,8 +128,9 @@ func partnerSays(p *partner, body string) protocol.ServerMsg {
 // addPartner validates a summon request and seats a new partner. The server
 // has no seat map (seats live in web/src/engine/environment.ts), so the client
 // chooses the seat and its pose; the server only checks it is free and inside
-// the room.
-func (r *Room) addPartner(ownerID string, msg protocol.ClientMsg) (*partner, error) {
+// the room. The owner must already be sitting somewhere (2026-12-15 feedback):
+// a partner is someone to sit and talk with, not a follower.
+func (r *Room) addPartner(owner *Client, msg protocol.ClientMsg) (*partner, error) {
 	seatID := strings.TrimSpace(msg.SeatID)
 	if seatID == "" || len(seatID) > maxSeatIDLen {
 		return nil, errNeedSeat
@@ -139,6 +141,10 @@ func (r *Room) addPartner(ownerID string, msg protocol.ClientMsg) (*partner, err
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	ownerID := owner.state.ID
+	if owner.state.SeatID == "" {
+		return nil, errNotSeated
+	}
 	if r.partners[ownerID] != nil {
 		return nil, errHasPartner
 	}
@@ -159,6 +165,8 @@ func (r *Room) addPartner(ownerID string, msg protocol.ClientMsg) (*partner, err
 			Color:  partnerColor,
 			SeatID: seatID,
 			AI:     true,
+			Owner:  ownerID,
+			Blurb:  persona.Blurb(),
 		},
 	}
 	r.partners[ownerID] = p

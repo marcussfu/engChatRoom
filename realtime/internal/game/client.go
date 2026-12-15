@@ -142,6 +142,8 @@ func (c *Client) readPump(ctx context.Context) {
 			c.room.handleHost(c, msg)
 		case "ai":
 			c.room.handleAI(c, msg)
+		case "dm":
+			c.room.handleDM(c, msg)
 		default:
 			// ignore unknown message types for forward-compat
 		}

@@ -24,6 +24,10 @@ export interface PlayerState {
   raisedHand?: boolean;
   /** A summoned AI partner (docs/PLAN.md §8.2) rather than a person. */
   ai?: boolean;
+  /** AI partners only: the player id of whoever summoned it. */
+  owner?: string;
+  /** AI partners only: its persona, e.g. "From Canada · likes hiking, jazz". */
+  blurb?: string;
 }
 
 export interface WelcomeMsg {
@@ -132,8 +136,22 @@ export interface AiSayMsg {
   ts: number;
 }
 
+/** A private message. The recipient gets it and the sender gets it echoed
+ * back (`id`/`name` = sender, `to` = recipient). With `error` set, only the
+ * sender receives it: the send to `to` failed. */
+export interface DmMsg {
+  t: "dm";
+  id?: string;
+  name?: string;
+  to: string;
+  body?: string;
+  ts?: number;
+  error?: string;
+}
+
 export type ServerMsg =
   | WelcomeMsg
+  | DmMsg
   | SnapshotMsg
   | LeaveMsg
   | ChatMsg
@@ -193,4 +211,10 @@ export type AiMsg =
   | { t: "ai"; action: "say"; body: string }
   | { t: "ai"; action: "dismiss" };
 
-export type ClientMsg = JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg | AiMsg;
+export interface SendDmMsg {
+  t: "dm";
+  to: string;
+  body: string;
+}
+
+export type ClientMsg = JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg | AiMsg | SendDmMsg;

@@ -4,8 +4,22 @@ import type { MediaStatus } from "./media/livekit";
 import type { ConnStatus } from "./net/socket";
 import type { SessionState, TopicCard } from "./net/types";
 import { AiPartnerPanel, type AiLine, type AiPartnerInfo } from "./ui/AiPartnerPanel";
+import type { PlayerProfile } from "./engine/profile";
 import { Chat, type ChatEntry } from "./ui/Chat";
 import { DeviceMenu } from "./ui/DeviceMenu";
+import { PeoplePanel } from "./ui/PeoplePanel";
+import {
+  addPending,
+  closeTab,
+  DM_ACK_TIMEOUT_MS,
+  failPending,
+  markAllGone,
+  markGone,
+  openTab,
+  receiveDm,
+  totalUnread,
+  type PersonTab,
+} from "./ui/peopleTabs";
 import { HostConsole } from "./ui/HostConsole";
 import { Hud } from "./ui/Hud";
 import { RoundNotice, type Notice } from "./ui/RoundNotice";
@@ -61,6 +75,69 @@ export function App() {
   const [aiLines, setAiLines] = useState<AiLine[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [seated, setSeated] = useState(false);
+  // The people window (2026-12-15 feedback): one tab per avatar clicked, and
+  // per person who messaged us.
+  const [people, setPeople] = useState<PersonTab[]>([]);
+  const [peopleActive, setPeopleActive] = useState<string | null>(null);
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [dmError, setDmError] = useState<string | null>(null);
+  const [focusKey, setFocusKey] = useState(0);
+  // Read from Game callbacks, which are created once: whether the window is
+  // open, and which tab is on screen (null when closed).
+  const peopleOpenRef = useRef(false);
+  const peopleViewRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    peopleOpenRef.current = peopleOpen;
+    peopleViewRef.current = peopleOpen ? peopleActive : null;
+  }, [peopleOpen, peopleActive]);
+
+  /** Bring `profile`'s tab to the front (adding it if new), marking it read. */
+  const viewPerson = useCallback((profile: PlayerProfile) => {
+    setPeople((prev) => openTab(prev, profile));
+    setPeopleActive(profile.id);
+    setPeopleOpen(true);
+    setDmError(null);
+    setFocusKey((k) => k + 1);
+  }, []);
+
+  /** Switch to an existing tab, refreshing its profile if they're still here. */
+  const selectPerson = (id: string): void => {
+    const tab = people.find((t) => t.id === id);
+    if (!tab) return;
+    viewPerson(tab.gone ? tab.profile : (gameRef.current?.profileOf(id) ?? tab.profile));
+  };
+
+  const closePerson = (id: string): void => {
+    const rest = closeTab(people, id);
+    setPeople(rest);
+    if (id === peopleActive) {
+      const next = rest[rest.length - 1];
+      setPeopleActive(next ? next.id : null);
+      if (!next) setPeopleOpen(false);
+    }
+  };
+
+  const sendDm = (to: string, body: string): void => {
+    const ts = Date.now();
+    setPeople((prev) => addPending(prev, to, body, ts));
+    gameRef.current?.sendDm(to, body);
+    // No echo in time means it didn't arrive — the person left, or the server
+    // is an older build that doesn't know "dm" yet (it ignores unknown types).
+    window.setTimeout(() => setPeople((prev) => failPending(prev, to, ts)), DM_ACK_TIMEOUT_MS);
+  };
+
+  const onPeopleClick = (): void => {
+    if (peopleOpen) {
+      setPeopleOpen(false);
+      return;
+    }
+    const t = people.find((x) => x.id === peopleActive) ?? people.find((x) => x.unread > 0) ?? people[0];
+    if (t) selectPerson(t.id);
+  };
+
+  const anyFailed = people.some((t) => t.id === peopleActive && t.lines.some((l) => l.state === "failed"));
 
   const addAiLine = useCallback((line: AiLine) => {
     setAiLines((prev) => [...prev, line].slice(-MAX_AI_LINES));
@@ -81,6 +158,8 @@ export function App() {
     if (status === "closed") {
       setAiPartner(null);
       setAiOpen(false);
+      // Player ids don't survive a reconnect, so neither can these.
+      setPeople(markAllGone);
     }
   }, [status]);
 
@@ -145,6 +224,29 @@ export function App() {
         }
       },
       onAiSay: (m) => addAiLine({ fromMe: false, text: m.body, ts: m.ts }),
+      onSeated: setSeated,
+      onProfile: viewPerson,
+      onDm: (m) => {
+        if (m.error) {
+          setDmError(m.error);
+          setPeople((prev) => failPending(prev, m.to));
+          return;
+        }
+        const self = selfIdRef.current;
+        if (m.id === self) {
+          setDmError(null);
+        } else if (m.id && !peopleOpenRef.current) {
+          // Someone messaged us while the window was closed: show their tab
+          // (without taking keyboard focus — see PeoplePanel's focusKey).
+          peopleOpenRef.current = true;
+          peopleViewRef.current = m.id;
+          setPeopleOpen(true);
+          setPeopleActive(m.id);
+        }
+        const viewing = peopleViewRef.current;
+        setPeople((prev) => receiveDm(prev, m, self, viewing, (id) => game.profileOf(id)));
+      },
+      onPlayerLeave: (id) => setPeople((prev) => markGone(prev, id)),
       onTopicBoardClick: setTopicCard,
       onFeaturedEmbed: setScreenEmbed,
       onChat: (msg) => {
@@ -164,7 +266,7 @@ export function App() {
       game.dispose();
       gameRef.current = null;
     };
-  }, [showNotice, addAiLine]);
+  }, [showNotice, addAiLine, viewPerson]);
 
   return (
     <>
@@ -212,7 +314,28 @@ export function App() {
       <SessionPanel session={session} clockOffsetMs={clockOffset} />
       <RoundNotice notice={notice} />
       <HostConsole game={gameRef.current} session={session} result={hostResult} />
-      <StatusBar game={gameRef.current} aiActive={aiPartner !== null} onAiClick={onAiClick} />
+      <StatusBar
+        game={gameRef.current}
+        aiActive={aiPartner !== null}
+        seated={seated}
+        onAiClick={onAiClick}
+        peopleAvailable={people.length > 0}
+        peopleUnread={totalUnread(people)}
+        onPeopleClick={onPeopleClick}
+      />
+      <PeoplePanel
+        tabs={people}
+        activeId={peopleActive}
+        open={peopleOpen}
+        error={dmError ?? (anyFailed ? "沒送出的訊息：對方可能已離開，或 Go server 還沒重新啟動到最新版" : null)}
+        focusKey={focusKey}
+        shifted={aiOpen && aiPartner !== null}
+        onSelect={selectPerson}
+        onCloseTab={closePerson}
+        onSend={sendDm}
+        onOpenAi={() => setAiOpen(true)}
+        onClose={() => setPeopleOpen(false)}
+      />
       <AiPartnerPanel
         partner={aiPartner}
         lines={aiLines}

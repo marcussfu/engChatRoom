@@ -372,6 +372,249 @@ body,
 .statusbar__ai--active {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
 }
+.statusbar__ai:disabled {
+  cursor: not-allowed;
+  background: rgba(110, 86, 207, 0.35);
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.statusbar__dm {
+  position: relative;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 999px;
+  height: 32px;
+  padding: 0 12px;
+  backdrop-filter: blur(4px);
+}
+.statusbar__dm:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+.statusbar__badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e5484d;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* People window — everyone you've clicked, one tab each along the bottom; a
+   person's tab includes the private chat. Right edge like the AI panel, and
+   shifts left of it when both are open. */
+.people {
+  position: fixed;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(290px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  font-size: 13px;
+  z-index: 1;
+}
+.people--shifted {
+  right: calc(14px + min(300px, 100vw - 28px) + 10px);
+}
+@media (max-width: 700px) {
+  .people--shifted {
+    right: 14px;
+    z-index: 2;
+  }
+}
+.people__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.people__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3);
+}
+.people__name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people__close {
+  border: 0;
+  cursor: pointer;
+  color: #fff;
+  background: transparent;
+  font-size: 14px;
+  opacity: 0.7;
+}
+.people__close:hover {
+  opacity: 1;
+}
+.people__info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+.people__tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(110, 86, 207, 0.85);
+}
+.people__muted {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.people__warn {
+  font-size: 12.5px;
+  color: #ff8a8a;
+}
+.people__action {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: #fff;
+  background: rgba(110, 86, 207, 0.75);
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.people__action:hover {
+  background: rgba(110, 86, 207, 0.95);
+}
+.people__list {
+  max-height: 34vh;
+  min-height: 50px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.people__msg {
+  align-self: flex-start;
+  max-width: 90%;
+  font-size: 12.5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  word-break: break-word;
+}
+.people__msg--me {
+  align-self: flex-end;
+  background: rgba(0, 144, 255, 0.5);
+}
+.people__msg--pending {
+  opacity: 0.6;
+}
+.people__msg--failed {
+  background: rgba(229, 72, 77, 0.45);
+}
+.people__msgNote {
+  font-size: 11px;
+  opacity: 0.85;
+}
+.people__form {
+  display: flex;
+  gap: 6px;
+}
+.people__input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.people__input::placeholder {
+  color: rgba(255, 255, 255, 0.6);
+}
+.people__send {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.15);
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.people__send:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+.people__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+}
+.people__tab {
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  max-width: 100%;
+}
+.people__tab--active {
+  background: rgba(0, 144, 255, 0.6);
+}
+.people__tab--gone {
+  opacity: 0.5;
+}
+.people__tabLabel {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  color: #fff;
+  background: transparent;
+  padding: 3px 4px 3px 9px;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people__tabClose {
+  border: 0;
+  cursor: pointer;
+  color: #fff;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1;
+  padding: 3px 8px 3px 2px;
+  opacity: 0.6;
+}
+.people__tabClose:hover {
+  opacity: 1;
+}
+.people__badge {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e5484d;
+  font-size: 10.5px;
+}
 
 /* Private AI partner conversation (docs/PLAN.md §8.2) — right edge, mid-height,
    clear of the host console (bottom-right) and device menu (top-right). */

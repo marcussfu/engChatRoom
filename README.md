@@ -128,14 +128,33 @@ icon above the head rather than an actual animation.
 
 ### AI partner (in progress)
 
-Click **🤖 Summon AI partner** in the bottom toolbar and an AI partner with a random persona sits
-down across the table from you (or at the nearest free seat within 4m) with a name tag above its
+Sit down first (a table chair or a sofa; the button is greyed out while you're standing), then click
+**🤖 Summon AI partner** in the bottom toolbar and an AI partner with a random persona sits down
+across the table from you (or at the nearest free seat within 4m) with a name tag above its
 head. Everyone sees it sitting there, but the conversation is private: only you see the chat panel
 on the right and the speech bubble above its head. **👋 End conversation** sends it away, and it
 also leaves if you disconnect.
 
 For now (milestone M1) the partner just repeats what you say. It doesn't call any AI model yet, so
 no API key is needed. Connecting it to Claude is the next milestone.
+
+### Profile cards / private messages
+
+Click anyone's avatar (in third-person view) and the **people window** opens on the right. Everyone
+you've clicked lives in that one window, **switched via tabs along the bottom** (a tab's × closes
+that person):
+
+- **A person**: their name, status (free to chat / in a meeting…), whether their hand is raised,
+  where they're sitting, and right below that your **private chat** with them — only the two of
+  you see it. A sent message shows "sending…" until the server confirms it, and is marked "⚠ not
+  sent" if no confirmation arrives within 5 seconds.
+- **An AI partner**: its name, country and interests, and who summoned it. If it's yours you can
+  open its conversation from here; nobody else's AI conversation is visible to you.
+
+When someone messages you the window opens on their tab by itself (without stealing focus from
+whatever you're typing); once closed, the **👥 People** button in the bottom toolbar reopens it and
+shows an unread count. Private messages **aren't saved**: a refresh or reconnect clears them, and
+once the other person leaves their tab is read-only.
 
 ### Sofas / broadcast zone
 

@@ -501,6 +501,39 @@
 >   **狀態**：M1 已 commit（`3004888`），連同前兩個 docs checkpoint（`e10bdc3`、`afb1283`）都**還沒
 >   push**，等使用者說要 push 再推。PLAN §8 的模型名稱（Sonnet 5 / Haiku 4.5 / Opus 5）已過時，
 >   M2 開始時改成 5.5 世代（`claude-opus-5-5` / `claude-sonnet-5-5` / `claude-haiku-5-5`）。
+> - 2026-12-15：**M1 瀏覽器實測通過**（檢查清單全部 OK），使用者兩個回饋，都做了（程式碼，**還沒瀏覽器實測**）：
+>   (1) **坐下才能呼叫 AI**——前端：`Game` 每幀比對 `local.seatId` 發 `onSeated`，工具列按鈕沒坐下時
+>   disabled（tooltip 說明），`summonAiPartner` 也先擋；server：`addPartner` 改收 `*Client`，owner
+>   `SeatID` 為空回 `errNotSeated`（「sit down first…」）。召喚後站起來 AI **不會**離開——那是 M3 的離場規則。
+>   (2) **點角色看資訊 + 真人私訊**——`RemotePlayers` 存每個 avatar 最新的 `PlayerState`，`idForMesh`
+>   往 parent 找到 avatar root（點名牌/視訊板也算）；`engine/profile.ts` `buildProfile` 組卡片資料
+>   （狀態、舉手、位置「坐在桌 N / 沙發 / 走動中」；AI 另有 persona + 呼叫者）。為了讓**所有人**看得到 AI 的
+>   persona，`PlayerState` 加 `owner`/`blurb`（只有 AI 有）進 snapshot——persona 本來就不是秘密，對話才是。
+>   卡片在點擊位置旁邊（clamp 在視窗內），點別處/Esc 關閉，對方離開也自動關。私訊：新訊息
+>   `{"t":"dm","to","body"}`，server `game/dm.go` 在 read lock 下送給收件人＋回送給寄件人（帶 server ts），
+>   找不到人或傳給自己回 `error` 只給寄件人；AI 不是合法收件人。**不存檔**（Postgres 只存公開聊天），重連
+>   id 會變，所以斷線時所有私訊分頁標成「已離開」。前端 `ui/DmPanel.tsx`（右側，AI 面板開著時往左讓位，
+>   窄螢幕疊上去）+ `ui/dmThreads.ts` 純函式（開分頁、收訊息、未讀、離開）；收到私訊時面板關著就自動打開
+>   但**不搶焦點**（只有自己點開才 focus 輸入框）；工具列有私訊後才出現「💬 私訊」+ 未讀紅點。
+>   **測試**：Go `partner_test` 改成先坐下再召喚，加「站著召喚被擋」與 snapshot 帶 owner/blurb；新增
+>   `dm_test.go` 2 個（只送收件人＋回送、不外洩給第三人、找不到人/傳給自己）；vitest 新增 `profile` 5 個、
+>   `dmThreads` 7 個，共 53 個。全綠：realtime `gofmt`/`vet`/`test`，web `typecheck`/`lint`/`vitest`/`build`。
+>   同日第二輪回饋：(a) 點角色有出現卡片，但**私訊沒辦法用**；(b) 想要**點很多人都在同一個視窗、下面用分頁
+>   切換**。(a) 用實際 build 的 server + 兩條 WebSocket 測過私訊收送與回送都正常，最可能是使用者那邊的
+>   Go server 沒重啟（舊 server 不認得 `dm` 會直接忽略，而前端原本只靠 echo 顯示自己的訊息 → 看起來毫無
+>   反應）。補上**送出狀態**：自己的訊息先顯示「傳送中…」，echo 回來才確認；5 秒（`DM_ACK_TIMEOUT_MS`）
+>   沒 echo 標「⚠ 沒送出」並提示「對方可能已離開，或 Go server 還沒重新啟動到最新版」；server 回 error
+>   也把該人所有 pending 標失敗。(b) 拿掉浮動卡片 `ProfileCard` 和獨立的 `DmPanel`，合成一個
+>   **`ui/PeoplePanel.tsx` 人物視窗**（右側，AI 面板開著時往左讓位）：點過的每個人一個分頁、分頁列在
+>   **下方**、每個分頁可 × 關掉；真人分頁 = 資訊 + 私訊對話，AI 分頁 = persona + 呼叫者（自己的 AI 可打開
+>   對話）。點別處**不再**關視窗（走路時會很煩），只有 ✕ 收起；收起後工具列「👥 人物」+ 未讀數可再打開。
+>   切換分頁時用 `Game.profileOf(id)` 重新抓一次最新資訊（卡片內容不是即時的）。狀態邏輯在
+>   `ui/peopleTabs.ts` 純函式（取代 `dmThreads.ts`），vitest 9 個，共 55 個全綠；typecheck/lint 通過。
+>   **下次接續**：(1) **先重啟 Go server**，瀏覽器實測——站著時 AI 按鈕灰掉、坐下可按；連點好幾個人 → 同一個
+>   視窗多個分頁；兩個分頁互相私訊（第三個看不到）、傳送中→確認、未讀數、對方離開後顯示已離開；
+>   (2) 決定模型與 API key 後進 M2。
+>   **狀態**：以上（坐下才能呼叫 + 人物視窗 + 私訊）已 commit，**還沒瀏覽器實測、還沒 push**；本機累積未 push 的
+>   commit 從 `e10bdc3` 起，等使用者說要 push 再推。
 
 ## Context（為什麼做這個）
 

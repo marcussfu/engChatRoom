@@ -13,6 +13,7 @@ export interface NetHandlers {
   onEmote?: (msg: Extract<ServerMsg, { t: "emote" }>) => void;
   onAiPartner?: (msg: Extract<ServerMsg, { t: "aiPartner" }>) => void;
   onAiSay?: (msg: Extract<ServerMsg, { t: "aiSay" }>) => void;
+  onDm?: (msg: Extract<ServerMsg, { t: "dm" }>) => void;
 }
 
 const DEFAULT_URL = "ws://localhost:8787/ws";
@@ -95,6 +96,9 @@ export class Net {
         case "aiSay":
           this.h.onAiSay?.(msg);
           break;
+        case "dm":
+          this.h.onDm?.(msg);
+          break;
       }
     };
 
@@ -128,6 +132,12 @@ export class Net {
 
   sendAi(msg: AiMsg): void {
     this.send(msg);
+  }
+
+  sendDm(to: string, body: string): void {
+    const trimmed = body.trim();
+    if (!trimmed) return;
+    this.send({ t: "dm", to, body: trimmed });
   }
 
   private send(msg: ClientMsg): void {
