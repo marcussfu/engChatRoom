@@ -568,6 +568,42 @@
 >   `AI_BRAIN=ollama`。直接打 `/api/chat` 量速度：冷啟動（載入模型）47 秒、之後一句約 1.7 秒（Ollama 閒置
 >   5 分鐘會卸載模型，下次又是冷啟動——在 120 秒 timeout 內）。**瀏覽器實測通過**，commit 並 push。
 >   **下次接續**：依使用感受調 prompt / 換 3B 模型；接 Gemini 或 Claude 當第二個 brain；M3 離場規則。
+> - 2026-12-16（續二）：**第二個 brain——Gemini 免費版**（程式碼，**還沒實測**，使用者還沒申請 key）。
+>   查官方文件（2026-12）：免費額度可用的文字模型有 gemini-4-hydrogen、3.8/3.6-flash、3.5/3.1-flash-lite、
+>   3-flash-preview、2.5-flash-lite；免費版資料「會被用來改進產品」。Google 另有新的 Interactions API
+>   （可存 server 端對話），但 `generateContent` 仍是正式端點、跟 Ollama 一樣是無狀態整段送，學習比較用它。
+>   預設 `gemini-3.5-flash-lite`（便宜、預設思考 minimal＝回得快）。
+>   `internal/ai/gemini.go` `GeminiBrain`——`POST /v1beta/models/{model}:generateContent`，key 放
+>   `x-goog-api-key` header（不進 URL/log）；system → `systemInstruction`、assistant → role `model`；
+>   `GEMINI_THINKING_LEVEL` 有設才送 `thinkingConfig.thinkingLevel`（2.x 模型送了會錯）；跳過 `thought`
+>   parts；`MAX_TOKENS` 走 `CleanReply` 截斷處理；`promptFeedback.blockReason` 與 Google 錯誤格式都轉成錯誤。
+>   **429 → `ai.ErrRateLimited`**，game 用 `brainErr` 對應成給使用者的「free quota — wait a minute」。
+>   跟 Ollama 的差別（學習筆記）：Ollama 用 OpenAI 式 `messages[]` + role assistant、system 混在訊息裡；
+>   Gemini 用 `contents[].parts[]`、role `model`、system 獨立欄位，認證用 header key，有配額/安全過濾要處理。
+>   `main.go`：`AI_BRAIN=gemini` + `GEMINI_API_KEY`（沒 key 退回 echo）、`GEMINI_MODEL`、`GEMINI_MAX_TOKENS`
+>   （預設 256，思考 token 也算在內）、timeout 預設 30 秒。
+>   **測試**：`gemini_test.go` 3 個（request 形狀/path/key 只在 header/roles/無 thinkingConfig、thinkingLevel
+>   透傳、各種錯誤含 429→ErrRateLimited）；game 新增 1 個（額度用完的錯誤訊息）。全綠。
+>   **下次接續**：使用者到 aistudio.google.com/apikey 建 key → `.env` 設 `AI_BRAIN=gemini` + key → 重啟 →
+>   實測並跟 Ollama 比較品質/速度。
+> - 2026-12-16（續三）：**自動備援** `internal/ai/fallback.go` `FallbackBrain`——本身也是 `Brain`（game 不知道有
+>   兩個）：先問 Primary，失敗就問 Secondary。Primary 有自己的 timeout（預設＝它平常的上限，Gemini 30 秒），
+>   整體上限＝Primary + Secondary 的上限（Gemini 30 + Ollama 120 = 150 秒），慢的 Primary 吃不掉備用的時間；
+>   caller 的 ctx 已結束就不再備援；Primary 回 `ErrRateLimited` → 冷卻 60 秒直接用 Secondary（一般錯誤每次都
+>   重試 Primary）。`main.go` 拆成 `namedBrain(name)`，`AI_FALLBACK=ollama` 開啟（跟 AI_BRAIN 相同或主腦是
+>   echo 時忽略）；`AI_TIMEOUT_SEC` 改成覆寫整體上限。測試：`fallback_test.go` 5 個（優先 Primary、錯誤就
+>   備援、429 冷卻與恢復、Primary 卡住不拖垮備用、caller 放棄就不備援）。**端對端實測**：build 出 server、
+>   `AI_BRAIN=gemini` + 假 key + `AI_FALLBACK=ollama`，node WebSocket 腳本召喚 → log 顯示 Gemini 400
+>   「API key not valid」→ 改用 Ollama，51 秒（冷啟動）收到招呼語。Gemini 本身還沒用真 key 測過。
+> - 2026-12-16（續四）：使用者在 AI Studio 建 key。第一把建在**已連帳單帳戶的專案（Billing Tier = Tier 1
+>   ＝付費、會扣款）**——Google 專案一連帳單就不是免費額度。改在**沒連帳單的新專案**建 key（Billing Tier 顯示
+>   **Free tier**）。`.env` 設 `AI_BRAIN=gemini` + `GEMINI_API_KEY` + `AI_FALLBACK=ollama`，**實測 OK**，
+>   Gemini brain + 自動備援 commit 並 push。額度規則（官方 rate-limits 頁）：RPM / TPM / RPD 三種、碰到任一
+>   就 429；每日額度**太平洋時間午夜**重置；**以專案計**不是以 key 計；各模型實際數字官方頁沒列，要看
+>   aistudio.google.com/rate-limit。
+>   **下次接續**：(1) 看 rate-limit 頁的實際免費額度與用量（gemini-3.5-flash-lite），評估一天能聊多少句；
+>   (2) 視需要調 prompt（Gemini 比 1B 聰明，可加當輪 TOPIC 當上下文）；(3) M3 離場規則（站起來/走開後 AI
+>   離開、全場 AI 數上限）。提醒：第一把 Tier 1 的 key 若不用，建議到 AI Studio 刪掉，避免誤用而扣款。
 
 ## Context（為什麼做這個）
 

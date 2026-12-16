@@ -148,8 +148,25 @@ key, and no chat data leaves the machine:
 
 While the partner is replying, the panel shows "thinking…", and you can't send your next line until
 the reply arrives. On a CPU alone a reply can take several seconds or more. The first reply is the
-slowest because the model has to load into memory first. Cloud models (Gemini, Claude) are planned
-and will only need a config change.
+slowest because the model has to load into memory first.
+
+You can also use the **Gemini API free tier**. It runs in the cloud and is smarter and faster than a
+small local model, but it has per-minute and per-day limits. Google may also use free-tier chats to
+improve its products, so it's fine for development but not for real users' conversations.
+
+1. Create an API key at <https://aistudio.google.com/apikey>. No credit card is needed.
+2. In `realtime/.env`, set `AI_BRAIN=gemini` and `GEMINI_API_KEY=<your key>`. The model is
+   `gemini-3.5-flash-lite` unless you set `GEMINI_MODEL`. Then **restart the Go server**.
+3. When the free quota runs out, the panel says "the AI model is busy (free quota) — wait a
+   minute…". Wait a little and send again.
+
+You can switch `AI_BRAIN` back to `ollama` or `echo` at any time. Restart the server after changing
+it.
+
+**Automatic fallback.** Add `AI_FALLBACK=ollama` to use Gemini normally and switch to local Ollama
+whenever Gemini fails. That covers a used-up quota, a network failure, a bad key, or no reply within
+30 seconds. After a quota error, Ollama handles every reply for the next 60 seconds without retrying
+Gemini first. The server log prints `ai fallback: ...` whenever it switches.
 
 ### Profile cards / private messages
 

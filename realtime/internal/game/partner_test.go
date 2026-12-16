@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -322,6 +323,35 @@ func TestDismissWhileThinkingDropsTheLateLine(t *testing.T) {
 		}
 	}
 	t.Fatal("never saw the marker chat")
+}
+
+// quotaBrain always fails the way a free tier does when it's used up.
+type quotaBrain struct{}
+
+func (quotaBrain) Greeting(context.Context, ai.Persona) (string, error) {
+	return "", fmt.Errorf("test: %w", ai.ErrRateLimited)
+}
+
+func (quotaBrain) Reply(context.Context, ai.Persona, []ai.Turn) (string, error) {
+	return "", fmt.Errorf("test: %w", ai.ErrRateLimited)
+}
+
+func TestRateLimitedBrainTellsTheOwnerToWait(t *testing.T) {
+	ctx, url := startRoomWith(t, func(r *Room) { r.SetBrain(quotaBrain{}, 0) })
+	a := dial(t, ctx, url)
+	defer func() { _ = a.CloseNow() }()
+	readMsg(t, ctx, a) // welcome
+
+	sit(t, ctx, a, "3e")
+	writeMsg(t, ctx, a, summonMsg("3w"))
+	findMsg(t, ctx, a, "aiPartner") // created
+	if m := findMsg(t, ctx, a, "aiPartner"); m.Error != errRateLimited.Error() {
+		t.Fatalf("greeting failure = %+v, want %q", m, errRateLimited)
+	}
+	writeMsg(t, ctx, a, protocol.ClientMsg{T: "ai", Action: "say", Body: "hello"})
+	if m := findMsg(t, ctx, a, "aiPartner"); m.Error != errRateLimited.Error() {
+		t.Fatalf("reply failure = %+v, want %q", m, errRateLimited)
+	}
 }
 
 func TestPartnerLeavesWithOwner(t *testing.T) {

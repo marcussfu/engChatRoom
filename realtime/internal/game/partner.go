@@ -44,7 +44,16 @@ var (
 	errPartnerSilence = errors.New("your AI partner couldn't reply — try again")
 	errNoGreeting     = errors.New("your AI partner couldn't say hi — try saying hello first")
 	errPartnerBusy    = errors.New("your AI partner is still thinking — wait for its reply")
+	errRateLimited    = errors.New("the AI model is busy (free quota) — wait a minute, then try again")
 )
+
+// brainErr picks what to tell the owner when a brain call fails.
+func brainErr(err, fallback error) error {
+	if errors.Is(err, ai.ErrRateLimited) {
+		return errRateLimited
+	}
+	return fallback
+}
 
 // partner is one summoned AI. state is guarded by room.mu like a Client's;
 // persona never changes after creation.
@@ -115,7 +124,7 @@ func (r *Room) summonPartner(c *Client, msg protocol.ClientMsg) {
 		if err != nil {
 			// The partner still sits there; the owner can just start talking.
 			log.Printf("ai partner %s greeting: %v", p.state.ID, err)
-			r.sendForPartner(p, protocol.ServerMsg{T: "aiPartner", Error: errNoGreeting.Error()})
+			r.sendForPartner(p, protocol.ServerMsg{T: "aiPartner", Error: brainErr(err, errNoGreeting).Error()})
 			return
 		}
 		log.Printf("ai partner %s greeted in %s", p.state.ID, time.Since(started).Round(time.Millisecond))
@@ -167,7 +176,7 @@ func (r *Room) partnerSay(c *Client, raw string) {
 		p.mu.Unlock()
 		if err != nil {
 			log.Printf("ai partner %s reply: %v", p.state.ID, err)
-			r.sendForPartner(p, protocol.ServerMsg{T: "aiPartner", Error: errPartnerSilence.Error()})
+			r.sendForPartner(p, protocol.ServerMsg{T: "aiPartner", Error: brainErr(err, errPartnerSilence).Error()})
 			return
 		}
 		log.Printf("ai partner %s replied in %s", p.state.ID, time.Since(started).Round(time.Millisecond))

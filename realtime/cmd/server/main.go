@@ -109,29 +109,72 @@ func main() {
 	log.Println("shut down cleanly")
 }
 
-// brainFromEnv picks the AI partners' brain from AI_BRAIN (docs/PLAN.md §8).
-// Unset or unknown falls back to the echo brain, so a fresh checkout runs
-// with no model and no key.
+// brainFromEnv picks the AI partners' brain from AI_BRAIN (docs/PLAN.md §8),
+// optionally backed by AI_FALLBACK (e.g. gemini, falling back to ollama when
+// the free quota runs out). Unset or unusable falls back to the echo brain,
+// so a fresh checkout runs with no model and no key. AI_TIMEOUT_SEC, if set,
+// overrides the per-call cap.
 func brainFromEnv() (ai.Brain, time.Duration, string) {
-	timeout := time.Duration(envIntOr("AI_TIMEOUT_SEC", 0)) * time.Second
-	switch v := os.Getenv("AI_BRAIN"); v {
+	primaryName := os.Getenv("AI_BRAIN")
+	brain, timeout, desc, ok := namedBrain(primaryName)
+	if !ok {
+		primaryName = "echo"
+	}
+
+	if fbName := os.Getenv("AI_FALLBACK"); fbName != "" && fbName != primaryName && primaryName != "echo" {
+		if fb, fbTimeout, fbDesc, fbOK := namedBrain(fbName); fbOK {
+			// Primary gets its usual cap; the overall call allows that plus
+			// the fallback's whole cap, so a slow primary can't starve it.
+			brain = &ai.FallbackBrain{
+				Primary: brain, Secondary: fb,
+				PrimaryTimeout: timeout,
+				PrimaryName:    primaryName, SecondaryName: fbName,
+			}
+			timeout += fbTimeout
+			desc += ", falling back to " + fbDesc
+		} else {
+			log.Printf("AI_FALLBACK=%q is not usable — no fallback", fbName)
+		}
+	}
+
+	if override := time.Duration(envIntOr("AI_TIMEOUT_SEC", 0)) * time.Second; override > 0 {
+		timeout = override
+	}
+	return brain, timeout, desc
+}
+
+// namedBrain builds one brain by name with its default per-call timeout. ok
+// is false when the name is unknown or its configuration is missing, in
+// which case the echo brain is returned.
+func namedBrain(name string) (b ai.Brain, timeout time.Duration, desc string, ok bool) {
+	switch name {
 	case "ollama":
-		b := &ai.OllamaBrain{
+		ob := &ai.OllamaBrain{
 			BaseURL:   envOr("OLLAMA_URL", "http://localhost:11434"),
 			Model:     envOr("OLLAMA_MODEL", "llama3.2:1b"),
 			MaxTokens: envIntOr("OLLAMA_MAX_TOKENS", 0),
 		}
-		if timeout == 0 {
-			// CPU-only machines: the first call also loads the model.
-			timeout = 120 * time.Second
+		// CPU-only machines: the first call also loads the model.
+		return ob, 120 * time.Second, "ollama " + ob.Model + " at " + ob.BaseURL, true
+	case "gemini":
+		key := os.Getenv("GEMINI_API_KEY")
+		if key == "" {
+			log.Println("gemini brain needs GEMINI_API_KEY")
+			break
 		}
-		return b, timeout, "ollama " + b.Model + " at " + b.BaseURL
+		gb := &ai.GeminiBrain{
+			APIKey:        key,
+			Model:         envOr("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+			ThinkingLevel: os.Getenv("GEMINI_THINKING_LEVEL"),
+			MaxTokens:     envIntOr("GEMINI_MAX_TOKENS", 0),
+		}
+		return gb, 30 * time.Second, "gemini " + gb.Model + " (free tier: Google may use these chats to improve its products)", true
 	case "", "echo":
-		return ai.EchoBrain{}, timeout, "echo (set AI_BRAIN=ollama for a real model)"
+		return ai.EchoBrain{}, 15 * time.Second, "echo (set AI_BRAIN=ollama or gemini for a real model)", name == "echo"
 	default:
-		log.Printf("AI_BRAIN=%q is not known — using echo", v)
-		return ai.EchoBrain{}, timeout, "echo"
+		log.Printf("AI brain %q is not known", name)
 	}
+	return ai.EchoBrain{}, 15 * time.Second, "echo", false
 }
 
 func envOr(key, def string) string {

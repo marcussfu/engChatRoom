@@ -120,7 +120,21 @@ Ollama**（在你自己電腦上跑、不用 key、資料不外流）：
    啟動訊息會印出 `AI partner brain: ollama llama3.2:1b ...`。
 
 它回話時面板會顯示「正在想…」，期間要等它講完才能再送下一句。只用 CPU 跑的話一句可能要幾秒到十幾秒，
-第一句最慢（要先把模型載入記憶體）。之後也會支援 Gemini / Claude 等雲端模型，只要換一個設定值。
+第一句最慢（要先把模型載入記憶體）。
+
+也可以改用 **Gemini API 免費額度**（雲端、比本機小模型聰明也快，但有每分鐘/每天的次數上限，而且免費版的
+對話內容可能被 Google 拿去改進產品——開發測試可以，不要拿來放真實用戶的對話）：
+
+1. 到 <https://aistudio.google.com/apikey> 用 Google 帳號建立 API key（不用綁信用卡）。
+2. 在 `realtime/.env` 設 `AI_BRAIN=gemini`、`GEMINI_API_KEY=你的key`（模型用 `GEMINI_MODEL` 改，預設
+   `gemini-3.5-flash-lite`），**重新啟動 Go server**。
+3. 額度用完時面板會顯示「the AI model is busy (free quota) — wait a minute…」，等一下再送就好。
+
+隨時可以把 `AI_BRAIN` 改回 `ollama` 或 `echo`（改完要重啟 server）。
+
+**自動備援**：再加一行 `AI_FALLBACK=ollama`，平常用 Gemini，Gemini 出問題（額度用完、網路斷、key 錯、
+超過 30 秒沒回）就自動改用本機 Ollama 回話；額度用完後的 60 秒內會直接用 Ollama，不再一直去試 Gemini。
+server log 會印出 `ai fallback: ...` 讓你知道換手了。
 
 ### 點角色看資訊 / 私訊
 
