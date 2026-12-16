@@ -51,8 +51,10 @@ type Room struct {
 	session *event.Session
 	hostKey string
 
-	// brain answers for every AI partner (see partner.go).
-	brain ai.Brain
+	// brain answers for every AI partner (see partner.go), each call capped
+	// at brainTimeout.
+	brain        ai.Brain
+	brainTimeout time.Duration
 
 	mu       sync.RWMutex
 	clients  map[*Client]struct{}
@@ -73,6 +75,18 @@ func NewRoom(tickRate int) *Room {
 		rng:      mrand.New(mrand.NewSource(time.Now().UnixNano())),
 		session:  &event.Session{},
 		brain:    ai.EchoBrain{},
+
+		brainTimeout: defaultBrainTimeout,
+	}
+}
+
+// SetBrain swaps the AI partners' brain (default: ai.EchoBrain) and the cap
+// on one call; timeout <= 0 keeps the current cap. Call once before serving
+// traffic.
+func (r *Room) SetBrain(b ai.Brain, timeout time.Duration) {
+	r.brain = b
+	if timeout > 0 {
+		r.brainTimeout = timeout
 	}
 }
 

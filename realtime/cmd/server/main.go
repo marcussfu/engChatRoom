@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+	"github.com/marcussfu/engchatroom/realtime/internal/ai"
 	"github.com/marcussfu/engchatroom/realtime/internal/game"
 	"github.com/marcussfu/engchatroom/realtime/internal/livekit"
 	"github.com/marcussfu/engchatroom/realtime/internal/store"
@@ -64,6 +65,10 @@ func main() {
 		log.Println("HOST_KEY not set — the host console is disabled")
 	}
 
+	brain, brainTimeout, brainDesc := brainFromEnv()
+	room.SetBrain(brain, brainTimeout)
+	log.Printf("AI partner brain: %s", brainDesc)
+
 	go room.Run(ctx)
 
 	mux := http.NewServeMux()
@@ -102,6 +107,31 @@ func main() {
 		log.Fatalf("server: %v", err)
 	}
 	log.Println("shut down cleanly")
+}
+
+// brainFromEnv picks the AI partners' brain from AI_BRAIN (docs/PLAN.md §8).
+// Unset or unknown falls back to the echo brain, so a fresh checkout runs
+// with no model and no key.
+func brainFromEnv() (ai.Brain, time.Duration, string) {
+	timeout := time.Duration(envIntOr("AI_TIMEOUT_SEC", 0)) * time.Second
+	switch v := os.Getenv("AI_BRAIN"); v {
+	case "ollama":
+		b := &ai.OllamaBrain{
+			BaseURL:   envOr("OLLAMA_URL", "http://localhost:11434"),
+			Model:     envOr("OLLAMA_MODEL", "llama3.2:1b"),
+			MaxTokens: envIntOr("OLLAMA_MAX_TOKENS", 0),
+		}
+		if timeout == 0 {
+			// CPU-only machines: the first call also loads the model.
+			timeout = 120 * time.Second
+		}
+		return b, timeout, "ollama " + b.Model + " at " + b.BaseURL
+	case "", "echo":
+		return ai.EchoBrain{}, timeout, "echo (set AI_BRAIN=ollama for a real model)"
+	default:
+		log.Printf("AI_BRAIN=%q is not known — using echo", v)
+		return ai.EchoBrain{}, timeout, "echo"
+	}
 }
 
 func envOr(key, def string) string {

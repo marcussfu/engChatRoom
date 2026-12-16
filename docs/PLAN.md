@@ -536,6 +536,38 @@
 > - 2026-12-15（續）：**瀏覽器實測通過**（坐下才能呼叫、人物視窗多分頁、私訊收送/確認/未讀/離開都 OK），
 >   全部 push 到 origin/main。**下次接續**：決定模型（Opus 5.5 / Sonnet 5.5 / Haiku 5.5）與 API key 後進
 >   **M2**——先把 brain 呼叫移到 goroutine，再接 Anthropic Go SDK；順手更新 §8 過時的模型名稱。
+> - 2026-12-16：**M2 第一步——接免費本機模型 Ollama**（程式碼，**還沒瀏覽器實測**，使用者還沒裝 Ollama）。
+>   使用者問能不能用免費的（ChatGPT / Gemini）：OpenAI API 基本上沒有免費額度；Gemini 有免費額度但有次數
+>   上限、免費版資料可能被拿去用；Ollama 本機完全免費。使用者選 **Ollama 先做**（目標是學技術，之後再接
+>   Gemini/Claude 比較各家 API）。使用者電腦：i3-6100、16 GB RAM、只有 Intel 內顯 → 只能 CPU 跑，
+>   預設模型 `llama3.2:1b`。
+>   **Go**：`internal/ai/prompt.go`——跟廠商無關的 `SystemPrompt`（persona、1–3 短句、日常英文、追問一題、
+>   錯誤用「換句話說正確版」帶過不說教、對方講別的語言就用簡單英文鼓勵、不承認是 AI）、`GreetingMessages`
+>   （補一句 user cue，有些模型只有 system 會講不出東西）、`ReplyMessages`（只送最近 N 句，開頭不是 user
+>   的句子丟掉）、`CleanReply`（去 `<think>`、markdown、外層引號；被 token 上限截斷時切回最後一個完整句子）。
+>   `internal/ai/ollama.go` `OllamaBrain`——非串流 `POST /api/chat`，`num_predict` 預設 120、只送最近 12 句
+>   （CPU 上 prompt 越短越快），錯誤訊息帶出 Ollama 的原因（模型沒 pull、server 沒開）。
+>   **brain 呼叫移出 readPump**：每次 Greeting/Reply 開 goroutine；`partner` 加自己的 `mu` 保護
+>   `busy`/`history`；同一時間只一個呼叫（召喚時建立就是 busy，等招呼語）；思考中再 `say` 回
+>   `errPartnerBusy`；失敗時把沒被回答的那句從 history 拿掉（重送不會重複）；結果用新的
+>   `Room.sendForPartner`（在 `r.mu` read lock 下送、先確認夥伴還在，所以思考中按結束 → 晚到的回話丟掉，
+>   也不會跟 `remove()` 關 channel 競爭）。招呼語失敗現在會回 `errNoGreeting`（前端才能停掉「正在想」）。
+>   `Room.SetBrain(brain, timeout)`；`main.go` `brainFromEnv`：`AI_BRAIN=ollama|echo`（預設 echo）、
+>   `OLLAMA_URL`、`OLLAMA_MODEL`、`OLLAMA_MAX_TOKENS`、`AI_TIMEOUT_SEC`（ollama 預設 120 秒——CPU 第一句
+>   要載入模型）；啟動 log 印出用哪個 brain。`.env.example` 補上說明。
+>   **前端**：`aiThinking` 狀態——召喚成功或送出後顯示閃爍的「X 正在想…」，送出鈕 disabled（輸入框不鎖，
+>   可以先打下一句）；收到 `aiSay`、錯誤（busy 除外）、夥伴離開、斷線都會清掉。
+>   **測試**：`ai` 新增 `ollama_test.go` 5 個（假 Ollama server 驗 request 形狀/persona/歷史視窗、招呼 cue、
+>   404 錯誤訊息、清完是空的、連不上提示、`CleanReply` 各種情況）；`game` 新增 2 個（用 `gatedBrain` 卡住
+>   大腦：思考中 say 被拒、同時聊天照常；思考中結束對話 → 晚到的招呼語不送出）。全綠：`gofmt`/`vet`/
+>   `go test ./...`（game 連跑 3 次）、web `typecheck`/`lint`/`vitest(55)`/`build`。§8 模型名稱更新成 5.5 世代。
+>   **下次接續**：(1) 使用者安裝 Ollama → `ollama pull llama3.2:1b` → `realtime/.env` 設 `AI_BRAIN=ollama`
+>   → **重啟 Go server** → 瀏覽器實測（招呼語、正在想…、回話品質與速度、思考中按結束）；依實測調 prompt /
+>   token 上限 / 模型大小；(2) 之後接 Gemini 或 Claude 當第二個 brain；(3) M3 離場規則。
+> - 2026-12-16（續）：使用者裝好 Ollama 0.40.22，`ollama pull llama3.2:1b`，`realtime/.env` 設
+>   `AI_BRAIN=ollama`。直接打 `/api/chat` 量速度：冷啟動（載入模型）47 秒、之後一句約 1.7 秒（Ollama 閒置
+>   5 分鐘會卸載模型，下次又是冷啟動——在 120 秒 timeout 內）。**瀏覽器實測通過**，commit 並 push。
+>   **下次接續**：依使用感受調 prompt / 換 3B 模型；接 Gemini 或 Claude 當第二個 brain；M3 離場規則。
 
 ## Context（為什麼做這個）
 
@@ -1378,10 +1410,13 @@ Monorepo（pnpm workspace + Go module + 一個 Python/Node 的 ai-agent），用
 
 ## 八、AI 功能
 
-用 **Anthropic 官方 SDK**（Go 端 `anthropic-sdk-go`，`ai-agent/` 端用 Python/Node SDK）。
-模型策略：即時、高頻、範圍窄的任務用 **Claude Haiku 4.5**；一般對話與台詞用 **Claude Sonnet 5**
-（`claude-sonnet-5`）；高品質推理（詳細回饋報告）用 **Claude Opus 5**（`claude-opus-5`）；
-非即時批次走 Message Batches（半價）。
+**模型可替換**（2026-12-16）：對話腦是 `internal/ai.Brain` 介面，prompt 在 `internal/ai/prompt.go`
+跟廠商無關；用 `AI_BRAIN` 環境變數切換。目前有 `echo`（預設、不接模型）與 `ollama`（免費本機模型，
+開發期使用）；之後可加 Gemini（有免費額度）與 Claude（Anthropic 官方 Go SDK `anthropic-sdk-go`，
+`ai-agent/` 端用 Python/Node SDK）。
+Claude 模型策略（正式給真人用時）：即時、高頻、範圍窄的任務用 **Claude Haiku 5.5**（`claude-haiku-5-5`）；
+一般對話與台詞用 **Claude Sonnet 5.5**（`claude-sonnet-5-5`）；高品質推理（詳細回饋報告）用
+**Claude Opus 5.5**（`claude-opus-5-5`）；非即時批次走 Message Batches（半價）。
 共用原則：涉及使用者語音/逐字稿的操作（錄音、轉錄、回饋）一律先取得**明確同意**；
 prompt 穩定前綴放最前做 caching；房間無人或 NPC 閒置時不跑模型。
 NPC 的世界 presence（座位、位置、avatar、動作）由 Go 當 **server-side entity** 管理，
@@ -1414,14 +1449,14 @@ NPC 的世界 presence（座位、位置、avatar、動作）由 Go 當 **server
 - **觸發**：bottom toolbar 「呼叫 AI 夥伴」按鈕；**任何座位顏色都能召喚**，不自動生成。
 - **生成**：隨機 persona（性別、國籍、興趣、名字）+ 一個 3D avatar，坐到**該參與者對面的座位**
   （對面無座位就坐鄰近空位），面向該參與者。
-- **對話**（Sonnet 5，Phase 3 接語音）：system prompt 帶 persona + 依對方估計程度調整
+- **對話**（開發期 Ollama 本機模型；正式 Sonnet 5.5 / Haiku 5.5，Phase 3 接語音）：system prompt 帶 persona + 依對方估計程度調整
   （CEFR 目標、句子簡短、多問開放式問題、溫和糾錯、只講英文、不長篇獨白、把話語權交還）+ 目前 TOPIC 當上下文。
 - **離場條件**：
   - 參與者說結束（bye / see you / gotta go / 「結束了」…，用**意圖判斷**不只比對關鍵字）→ AI 道別後標記待離場。
   - 參與者離開座位或走去別桌 → AI 等 **1–2 分鐘**，期間無人接續對話 → avatar 淡出、釋放座位、
     （語音階段）LiveKit participant 離開。
 - **上限規則**：全場 AI 夥伴數 ≤ 座位總數的一半，且 **真人數 ≥ AI 夥伴數**；達上限時「呼叫」按鈕禁用並提示。
-- **成本**：文字用 Sonnet 5（很短的回話可 Haiku）；語音階段只有對方在同 zone 且正在說話時才跑 STT/LLM/TTS。
+- **成本**：文字用 Sonnet 5.5（很短的回話可 Haiku 5.5），開發測試用免費的 Ollama；語音階段只有對方在同 zone 且正在說話時才跑 STT/LLM/TTS。
 
 ### 8.3 固定不動的 NPC（規則講解員 / 導覽）—— Phase 2
 

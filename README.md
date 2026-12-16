@@ -135,8 +135,21 @@ head. Everyone sees it sitting there, but the conversation is private: only you 
 on the right and the speech bubble above its head. **👋 End conversation** sends it away, and it
 also leaves if you disconnect.
 
-For now (milestone M1) the partner just repeats what you say. It doesn't call any AI model yet, so
-no API key is needed. Connecting it to Claude is the next milestone.
+By default the partner just repeats what you say (the echo brain: no model, no API key). For real
+conversation, connect a **free local model through Ollama**. It runs on your own machine, needs no
+key, and no chat data leaves the machine:
+
+1. Install Ollama from <https://ollama.com/download>. It keeps running in the background at
+   `http://localhost:11434`.
+2. Pull a model: `ollama pull llama3.2:1b`. That's about 1.3 GB. On a machine without a dedicated
+   GPU, stick to 1B-class models. With a GPU, try `llama3.2:3b` or `gemma3:4b`.
+3. Set `AI_BRAIN=ollama` in `realtime/.env` (pick the model with `OLLAMA_MODEL`), then **restart the
+   Go server**. The startup log prints `AI partner brain: ollama llama3.2:1b ...`.
+
+While the partner is replying, the panel shows "thinking…", and you can't send your next line until
+the reply arrives. On a CPU alone a reply can take several seconds or more. The first reply is the
+slowest because the model has to load into memory first. Cloud models (Gemini, Claude) are planned
+and will only need a config change.
 
 ### Profile cards / private messages
 

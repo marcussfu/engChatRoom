@@ -1,0 +1,119 @@
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+// OllamaBrain talks to a local Ollama server (https://ollama.com) — free, no
+// API key, nothing leaves the machine. It uses the non-streaming /api/chat
+// endpoint: one HTTP request per partner line.
+type OllamaBrain struct {
+	// BaseURL is the Ollama server, e.g. "http://localhost:11434".
+	BaseURL string
+	// Model is an Ollama model tag that has been pulled, e.g. "llama3.2:1b".
+	Model string
+	// MaxTokens caps one reply (Ollama's num_predict). 0 means 120.
+	MaxTokens int
+	// HistoryTurns is how many recent turns to send per reply. 0 means 12.
+	// Fewer turns = less prompt for a CPU to chew through each time.
+	HistoryTurns int
+	// HTTP is the client to use; nil means http.DefaultClient (the caller's
+	// context carries the timeout).
+	HTTP *http.Client
+}
+
+func (b *OllamaBrain) Greeting(ctx context.Context, p Persona) (string, error) {
+	return b.chat(ctx, GreetingMessages(p))
+}
+
+func (b *OllamaBrain) Reply(ctx context.Context, p Persona, history []Turn) (string, error) {
+	turns := b.HistoryTurns
+	if turns <= 0 {
+		turns = 12
+	}
+	return b.chat(ctx, ReplyMessages(p, history, turns))
+}
+
+type ollamaMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type ollamaOptions struct {
+	NumPredict  int     `json:"num_predict"`
+	Temperature float64 `json:"temperature"`
+}
+
+type ollamaRequest struct {
+	Model    string          `json:"model"`
+	Messages []ollamaMessage `json:"messages"`
+	Stream   bool            `json:"stream"`
+	Options  ollamaOptions   `json:"options"`
+}
+
+type ollamaResponse struct {
+	Message    ollamaMessage `json:"message"`
+	DoneReason string        `json:"done_reason"`
+	Error      string        `json:"error"`
+}
+
+func (b *OllamaBrain) chat(ctx context.Context, msgs []Message) (string, error) {
+	maxTokens := b.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 120
+	}
+	req := ollamaRequest{
+		Model:    b.Model,
+		Messages: make([]ollamaMessage, len(msgs)),
+		Stream:   false,
+		Options:  ollamaOptions{NumPredict: maxTokens, Temperature: 0.8},
+	}
+	for i, m := range msgs {
+		req.Messages[i] = ollamaMessage{Role: string(m.Role), Content: m.Content}
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return "", err
+	}
+
+	url := strings.TrimRight(b.BaseURL, "/") + "/api/chat"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	client := b.HTTP
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return "", fmt.Errorf("ollama: %w (is `ollama serve` running at %s?)", err, b.BaseURL)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("ollama: reading response: %w", err)
+	}
+	var out ollamaResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("ollama: HTTP %d, unreadable body: %.200s", resp.StatusCode, raw)
+	}
+	if resp.StatusCode != http.StatusOK || out.Error != "" {
+		// e.g. 404 `model "x" not found, try pulling it first`
+		return "", fmt.Errorf("ollama: HTTP %d: %s", resp.StatusCode, out.Error)
+	}
+	text := CleanReply(out.Message.Content, out.DoneReason == "length")
+	if text == "" {
+		return "", errors.New("ollama: empty reply")
+	}
+	return text, nil
+}

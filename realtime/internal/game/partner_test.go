@@ -9,12 +9,22 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/marcussfu/engchatroom/realtime/internal/ai"
 	"github.com/marcussfu/engchatroom/realtime/internal/protocol"
 )
 
 func startRoom(t *testing.T) (context.Context, string) {
 	t.Helper()
+	return startRoomWith(t, nil)
+}
+
+// startRoomWith is startRoom with a hook to configure the room first.
+func startRoomWith(t *testing.T, setup func(*Room)) (context.Context, string) {
+	t.Helper()
 	room := NewRoom(30)
+	if setup != nil {
+		setup(room)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go room.Run(ctx)
@@ -225,6 +235,93 @@ func TestDismissRemovesPartner(t *testing.T) {
 	if m := findMsg(t, ctx, a, "aiPartner"); m.Error != "" {
 		t.Fatalf("re-summon after dismiss failed: %+v", m)
 	}
+}
+
+// gatedBrain holds every call until the test sends on release — a stand-in
+// for a slow real model.
+type gatedBrain struct{ release chan struct{} }
+
+func (g gatedBrain) Greeting(ctx context.Context, p ai.Persona) (string, error) {
+	select {
+	case <-g.release:
+		return "Hi, I'm " + p.Name, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func (g gatedBrain) Reply(ctx context.Context, _ ai.Persona, _ []ai.Turn) (string, error) {
+	select {
+	case <-g.release:
+		return "gated reply", nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func TestSlowBrainDoesNotBlockTheOwner(t *testing.T) {
+	brain := gatedBrain{release: make(chan struct{})}
+	ctx, url := startRoomWith(t, func(r *Room) { r.SetBrain(brain, 5*time.Second) })
+	a := dial(t, ctx, url)
+	defer func() { _ = a.CloseNow() }()
+	readMsg(t, ctx, a) // welcome
+
+	sit(t, ctx, a, "3e")
+	writeMsg(t, ctx, a, summonMsg("3w"))
+	findMsg(t, ctx, a, "aiPartner")
+
+	// While the greeting is pending: a "say" is refused, and room chat still
+	// flows — readPump isn't stuck inside the brain.
+	writeMsg(t, ctx, a, protocol.ClientMsg{T: "ai", Action: "say", Body: "hello?"})
+	if m := findMsg(t, ctx, a, "aiPartner"); m.Error != errPartnerBusy.Error() {
+		t.Fatalf("say while thinking = %+v, want %q", m, errPartnerBusy)
+	}
+	writeMsg(t, ctx, a, protocol.ClientMsg{T: "chat", Body: "still here"})
+	if m := findMsg(t, ctx, a, "chat"); m.Body != "still here" {
+		t.Fatalf("chat = %+v", m)
+	}
+
+	brain.release <- struct{}{}
+	if m := findMsg(t, ctx, a, "aiSay"); !strings.HasPrefix(m.Body, "Hi, I'm") {
+		t.Fatalf("greeting = %+v", m)
+	}
+	writeMsg(t, ctx, a, protocol.ClientMsg{T: "ai", Action: "say", Body: "hello"})
+	brain.release <- struct{}{}
+	if m := findMsg(t, ctx, a, "aiSay"); m.Body != "gated reply" {
+		t.Fatalf("reply = %+v", m)
+	}
+}
+
+func TestDismissWhileThinkingDropsTheLateLine(t *testing.T) {
+	brain := gatedBrain{release: make(chan struct{})}
+	ctx, url := startRoomWith(t, func(r *Room) { r.SetBrain(brain, 5*time.Second) })
+	a := dial(t, ctx, url)
+	defer func() { _ = a.CloseNow() }()
+	readMsg(t, ctx, a) // welcome
+
+	sit(t, ctx, a, "3e")
+	writeMsg(t, ctx, a, summonMsg("3w"))
+	findMsg(t, ctx, a, "aiPartner")
+	writeMsg(t, ctx, a, protocol.ClientMsg{T: "ai", Action: "dismiss"})
+	if m := findMsg(t, ctx, a, "aiPartner"); m.ID != "" {
+		t.Fatalf("dismiss ack = %+v", m)
+	}
+	brain.release <- struct{}{}       // the greeting finishes after the partner left
+	time.Sleep(50 * time.Millisecond) // let its goroutine try to deliver
+
+	// The marker chat goes through the same channel after the greeting
+	// would have, so a leaked greeting would show up before it.
+	writeMsg(t, ctx, a, protocol.ClientMsg{T: "chat", Body: "marker"})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		switch m := readMsg(t, ctx, a); m.T {
+		case "aiSay":
+			t.Fatalf("got %+v from a dismissed partner", m)
+		case "chat":
+			return
+		}
+	}
+	t.Fatal("never saw the marker chat")
 }
 
 func TestPartnerLeavesWithOwner(t *testing.T) {

@@ -2,10 +2,12 @@ package game
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/marcussfu/engchatroom/realtime/internal/ai"
@@ -22,10 +24,12 @@ const (
 	// partnerColor sets AI partners apart from the round-robin player colours.
 	partnerColor = "#6e56cf"
 	// maxPartnerTurns bounds a conversation's memory; the oldest turns drop
-	// first. Generous for M1's echo brain — M2 tunes it against token cost.
+	// first. (What a brain actually sends per call can be a shorter window —
+	// see ai.OllamaBrain.HistoryTurns.)
 	maxPartnerTurns = 40
-	// brainTimeout caps one Greeting/Reply call.
-	brainTimeout = 15 * time.Second
+	// defaultBrainTimeout caps one Greeting/Reply call unless SetBrain says
+	// otherwise. A CPU-only local model needs much longer (see main.go).
+	defaultBrainTimeout = 15 * time.Second
 	// maxSeatIDLen rejects junk seat ids; real ones look like "3w" or "sofa1-0".
 	maxSeatIDLen = 16
 )
@@ -38,19 +42,28 @@ var (
 	errOutsideRoom    = errors.New("that seat is outside the room")
 	errNoPartner      = errors.New("you don't have an AI partner right now")
 	errPartnerSilence = errors.New("your AI partner couldn't reply — try again")
+	errNoGreeting     = errors.New("your AI partner couldn't say hi — try saying hello first")
+	errPartnerBusy    = errors.New("your AI partner is still thinking — wait for its reply")
 )
 
-// partner is one summoned AI. state is guarded by room.mu like a Client's.
-// persona and history are touched only from the owner's readPump goroutine
-// (summon, say and dismiss all arrive there, and removal on disconnect runs on
-// that same goroutine after readPump returns), so they need no lock.
+// partner is one summoned AI. state is guarded by room.mu like a Client's;
+// persona never changes after creation.
+//
+// Brain calls (M2: a real model, seconds per line) run on their own goroutine
+// so the owner's readPump keeps handling movement and chat meanwhile. At most
+// one call is in flight per partner (busy); a "say" during it is refused
+// rather than queued — a person can't answer two lines at once either.
 type partner struct {
 	ownerID string
 	state   protocol.PlayerState
 	persona ai.Persona
+
+	mu      sync.Mutex // guards busy and history
+	busy    bool
 	history []ai.Turn
 }
 
+// remember appends to history. Caller holds p.mu.
 func (p *partner) remember(s ai.Speaker, text string) {
 	p.history = append(p.history, ai.Turn{Speaker: s, Text: text})
 	if over := len(p.history) - maxPartnerTurns; over > 0 {
@@ -59,7 +72,8 @@ func (p *partner) remember(s ai.Speaker, text string) {
 }
 
 // handleAI runs one "ai" message from c. Only ever called from c's readPump
-// goroutine, so replying via c.trySend is safe (see trySend).
+// goroutine, so replying via c.trySend is safe (see trySend); brain results
+// arrive later from other goroutines via sendForPartner.
 func (r *Room) handleAI(c *Client, msg protocol.ClientMsg) {
 	switch msg.Action {
 	case "summon":
@@ -82,17 +96,31 @@ func (r *Room) summonPartner(c *Client, msg protocol.ClientMsg) {
 		return
 	}
 	log.Printf("ai partner %s (%s) summoned by %s at %s", p.state.ID, p.persona.Name, c.state.ID, p.state.SeatID)
+	// Queued before the greeting goroutine starts, so it always arrives first.
 	c.trySend(protocol.ServerMsg{T: "aiPartner", ID: p.state.ID, Name: p.persona.Name, Body: p.persona.Blurb()})
 
-	ctx, cancel := context.WithTimeout(context.Background(), brainTimeout)
-	defer cancel()
-	greeting, err := r.brain.Greeting(ctx, p.persona)
-	if err != nil {
-		log.Printf("ai partner %s greeting: %v", p.state.ID, err)
-		return // the partner still sits there; the owner can just start talking
-	}
-	p.remember(ai.SpeakerPartner, greeting)
-	c.trySend(partnerSays(p, greeting))
+	// addPartner created p already busy, so no "say" slips in before the
+	// greeting.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), r.brainTimeout)
+		defer cancel()
+		started := time.Now()
+		greeting, err := r.brain.Greeting(ctx, p.persona)
+		p.mu.Lock()
+		p.busy = false
+		if err == nil {
+			p.remember(ai.SpeakerPartner, greeting)
+		}
+		p.mu.Unlock()
+		if err != nil {
+			// The partner still sits there; the owner can just start talking.
+			log.Printf("ai partner %s greeting: %v", p.state.ID, err)
+			r.sendForPartner(p, protocol.ServerMsg{T: "aiPartner", Error: errNoGreeting.Error()})
+			return
+		}
+		log.Printf("ai partner %s greeted in %s", p.state.ID, time.Since(started).Round(time.Millisecond))
+		r.sendForPartner(p, partnerSays(p, greeting))
+	}()
 }
 
 func (r *Room) partnerSay(c *Client, raw string) {
@@ -108,17 +136,69 @@ func (r *Room) partnerSay(c *Client, raw string) {
 		return
 	}
 
-	p.remember(ai.SpeakerUser, body)
-	ctx, cancel := context.WithTimeout(context.Background(), brainTimeout)
-	defer cancel()
-	reply, err := r.brain.Reply(ctx, p.persona, p.history)
-	if err != nil {
-		log.Printf("ai partner %s reply: %v", p.state.ID, err)
-		c.trySend(protocol.ServerMsg{T: "aiPartner", Error: errPartnerSilence.Error()})
+	p.mu.Lock()
+	if p.busy {
+		p.mu.Unlock()
+		c.trySend(protocol.ServerMsg{T: "aiPartner", Error: errPartnerBusy.Error()})
 		return
 	}
-	p.remember(ai.SpeakerPartner, reply)
-	c.trySend(partnerSays(p, reply))
+	p.busy = true
+	p.remember(ai.SpeakerUser, body)
+	// The brain gets its own copy: history may be trimmed in place later.
+	history := append([]ai.Turn(nil), p.history...)
+	p.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), r.brainTimeout)
+		defer cancel()
+		started := time.Now()
+		reply, err := r.brain.Reply(ctx, p.persona, history)
+		p.mu.Lock()
+		p.busy = false
+		if err != nil {
+			// Forget the unanswered line so a retry doesn't send it twice.
+			// Nothing else touched history meanwhile: busy kept "say" out.
+			if n := len(p.history); n > 0 {
+				p.history = p.history[:n-1]
+			}
+		} else {
+			p.remember(ai.SpeakerPartner, reply)
+		}
+		p.mu.Unlock()
+		if err != nil {
+			log.Printf("ai partner %s reply: %v", p.state.ID, err)
+			r.sendForPartner(p, protocol.ServerMsg{T: "aiPartner", Error: errPartnerSilence.Error()})
+			return
+		}
+		log.Printf("ai partner %s replied in %s", p.state.ID, time.Since(started).Round(time.Millisecond))
+		r.sendForPartner(p, partnerSays(p, reply))
+	}()
+}
+
+// sendForPartner delivers a brain result to p's owner — unless p was
+// dismissed (or its owner left) while the brain was thinking, in which case
+// the line is dropped. Runs off the owner's readPump, so it can't use
+// c.trySend; it sends under r.mu like the broadcast helpers do, which is what
+// keeps it from racing remove()'s close of the channel.
+func (r *Room) sendForPartner(p *partner, m protocol.ServerMsg) {
+	buf, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.partners[p.ownerID] != p {
+		return
+	}
+	for c := range r.clients {
+		if c.state.ID == p.ownerID {
+			select {
+			case c.send <- buf:
+			default:
+			}
+			return
+		}
+	}
 }
 
 func partnerSays(p *partner, body string) protocol.ServerMsg {
@@ -155,6 +235,8 @@ func (r *Room) addPartner(owner *Client, msg protocol.ClientMsg) (*partner, erro
 	p := &partner{
 		ownerID: ownerID,
 		persona: persona,
+		busy:    true, // until its greeting is done
+
 		state: protocol.PlayerState{
 			ID:     newID(),
 			Name:   persona.Name,

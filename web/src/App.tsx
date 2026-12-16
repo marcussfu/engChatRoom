@@ -75,6 +75,8 @@ export function App() {
   const [aiLines, setAiLines] = useState<AiLine[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  // Waiting on the partner's next line (a real model takes seconds — M2).
+  const [aiThinking, setAiThinking] = useState(false);
   const [seated, setSeated] = useState(false);
   // The people window (2026-12-15 feedback): one tab per avatar clicked, and
   // per person who messaged us.
@@ -158,6 +160,7 @@ export function App() {
     if (status === "closed") {
       setAiPartner(null);
       setAiOpen(false);
+      setAiThinking(false);
       // Player ids don't survive a reconnect, so neither can these.
       setPeople(markAllGone);
     }
@@ -211,6 +214,9 @@ export function App() {
       onAiPartner: (m) => {
         if (m.error) {
           setAiError(m.error);
+          // Every error ends the wait — including "still thinking", which
+          // refused our line while the earlier one is still being answered.
+          if (!m.error.includes("still thinking")) setAiThinking(false);
           return;
         }
         setAiError(null);
@@ -218,12 +224,17 @@ export function App() {
           setAiPartner({ id: m.id, name: m.name ?? "AI", blurb: m.body ?? "" });
           setAiLines([]);
           setAiOpen(true);
+          setAiThinking(true); // its greeting is on the way
         } else {
           setAiPartner(null);
           setAiOpen(false);
+          setAiThinking(false);
         }
       },
-      onAiSay: (m) => addAiLine({ fromMe: false, text: m.body, ts: m.ts }),
+      onAiSay: (m) => {
+        setAiThinking(false);
+        addAiLine({ fromMe: false, text: m.body, ts: m.ts });
+      },
       onSeated: setSeated,
       onProfile: viewPerson,
       onDm: (m) => {
@@ -341,8 +352,10 @@ export function App() {
         lines={aiLines}
         error={aiError}
         open={aiOpen}
+        thinking={aiThinking}
         onSend={(body) => {
           setAiError(null);
+          setAiThinking(true);
           addAiLine({ fromMe: true, text: body, ts: Date.now() });
           gameRef.current?.sayToAiPartner(body);
         }}
