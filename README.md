@@ -133,7 +133,17 @@ Sit down first (a table chair or a sofa; the button is greyed out while you're s
 across the table from you (or at the nearest free seat within 4m) with a name tag above its
 head. Everyone sees it sitting there, but the conversation is private: only you see the chat panel
 on the right and the speech bubble above its head. **👋 End conversation** sends it away, and it
-also leaves if you disconnect.
+also leaves if you disconnect. It also **leaves on its own**:
+
+- **You say goodbye**: "bye", "I have to go", or something less direct like "I should get back to
+  work". It says goodbye back and leaves about 5 seconds later.
+- **You're away too long**: you stand up or sit at another table and don't talk to it for **90
+  seconds**. Then it gives up the seat. Chatting through the panel from across the room doesn't
+  count as away.
+- AI partners can take at most half the seats (24). When that's reached, you're asked to try again
+  later.
+
+When it leaves on its own, a notice at the top of the screen says why.
 
 By default the partner just repeats what you say (the echo brain: no model, no API key). For real
 conversation, connect a **free local model through Ollama**. It runs on your own machine, needs no

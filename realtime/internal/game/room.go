@@ -55,6 +55,9 @@ type Room struct {
 	// at brainTimeout.
 	brain        ai.Brain
 	brainTimeout time.Duration
+	// Partner leave timings (leave.go); fields so tests can shorten them.
+	partnerIdle   time.Duration
+	farewellDelay time.Duration
 
 	mu       sync.RWMutex
 	clients  map[*Client]struct{}
@@ -76,7 +79,9 @@ func NewRoom(tickRate int) *Room {
 		session:  &event.Session{},
 		brain:    ai.EchoBrain{},
 
-		brainTimeout: defaultBrainTimeout,
+		brainTimeout:  defaultBrainTimeout,
+		partnerIdle:   defaultPartnerIdle,
+		farewellDelay: defaultFarewellDelay,
 	}
 }
 
@@ -110,11 +115,15 @@ func (r *Room) Run(ctx context.Context) {
 	interval := time.Second / time.Duration(r.tickRate)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	sweep := time.NewTicker(partnerSweepEvery)
+	defer sweep.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case now := <-sweep.C:
+			r.sweepPartners(now)
 		case <-ticker.C:
 			r.broadcastSnapshot()
 			// The same tick drives the language-exchange session's clock, so a
@@ -300,7 +309,7 @@ func (r *Room) ServeWS(w http.ResponseWriter, req *http.Request) {
 	cancel()
 	r.remove(client)
 	r.broadcastCtl(protocol.ServerMsg{T: "leave", ID: id})
-	r.removePartner(id) // a partner leaves with its owner
+	r.removePartner(id, nil) // a partner leaves with its owner
 	conn.Close(websocket.StatusNormalClosure, "")
 	log.Printf("leave %s (%d online)", id, r.count())
 }

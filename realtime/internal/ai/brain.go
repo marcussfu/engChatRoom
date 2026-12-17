@@ -40,5 +40,9 @@ func (EchoBrain) Reply(_ context.Context, _ Persona, history []Turn) (string, er
 	if len(history) == 0 || history[len(history)-1].Speaker != SpeakerUser {
 		return "Sorry, I didn't catch that.", nil
 	}
-	return fmt.Sprintf("You said: %q", history[len(history)-1].Text), nil
+	last := history[len(history)-1].Text
+	if SoundsLikeGoodbye(last) {
+		return "Bye! It was nice talking to you. " + FarewellMarker, nil
+	}
+	return fmt.Sprintf("You said: %q", last), nil
 }

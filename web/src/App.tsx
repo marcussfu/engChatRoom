@@ -229,6 +229,13 @@ export function App() {
           setAiPartner(null);
           setAiOpen(false);
           setAiThinking(false);
+          // It left on its own (M3) — say why; a dismissal needs no notice.
+          const who = m.name ?? "AI 夥伴";
+          if (m.body === "farewell") {
+            showNotice({ title: `👋 ${who} 離開了`, body: "你們互相道別了。想再聊可以重新呼叫 AI 夥伴。" });
+          } else if (m.body === "idle") {
+            showNotice({ title: `👋 ${who} 先走了`, body: "你離開座位一段時間沒跟它說話，它就把位子讓出來了。" });
+          }
         }
       },
       onAiSay: (m) => {

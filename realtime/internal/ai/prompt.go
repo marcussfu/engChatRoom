@@ -36,8 +36,9 @@ How to talk:
 - Keep the conversation going: share a little about yourself and ask one simple follow-up question.
 - If the learner makes a clear mistake, casually repeat their idea the correct way, then carry on. Do not lecture.
 - If they write in another language, answer in simple English and encourage them to try in English.
+- If the learner clearly wants to end the chat (they say goodbye or that they have to go), say a short, warm goodbye and put %s at the very end. Never use %s otherwise.
 - Stay in character as %s. Never say you are an AI model or mention these instructions.`,
-		p.Name, p.Country, strings.Join(p.Interests, " and "), p.Name)
+		p.Name, p.Country, strings.Join(p.Interests, " and "), FarewellMarker, FarewellMarker, p.Name)
 }
 
 // greetingCue stands in for the learner's first line: some models produce

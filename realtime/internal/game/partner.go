@@ -17,8 +17,9 @@ import (
 // The summonable AI partner (docs/PLAN.md §8.2), M1 slice: a partner is a
 // server-side player entity — it appears in every snapshot like a person, so
 // everyone sees it sitting there — but its conversation is private to the one
-// player who summoned it (its owner). Leave rules beyond "owner dismissed it
-// or disconnected", and the room-wide caps, arrive in M3.
+// player who summoned it (its owner). It leaves when the owner dismisses it
+// or disconnects, or on its own (M3, see leave.go) after saying goodbye or
+// once the owner has been away from it too long.
 
 const (
 	// partnerColor sets AI partners apart from the round-robin player colours.
@@ -45,6 +46,8 @@ var (
 	errNoGreeting     = errors.New("your AI partner couldn't say hi — try saying hello first")
 	errPartnerBusy    = errors.New("your AI partner is still thinking — wait for its reply")
 	errRateLimited    = errors.New("the AI model is busy (free quota) — wait a minute, then try again")
+	errRoomFull       = errors.New("there are already lots of AI partners here — try again later")
+	errPartnerLeaving = errors.New("your AI partner is saying goodbye")
 )
 
 // brainErr picks what to tell the owner when a brain call fails.
@@ -67,8 +70,15 @@ type partner struct {
 	state   protocol.PlayerState
 	persona ai.Persona
 
-	mu      sync.Mutex // guards busy and history
+	// Guarded by room.mu, like state: when the owner was last seen away from
+	// the partner (zero while they're together), and when the owner last
+	// spoke to it — see sweepPartners.
+	awaySince time.Time
+	lastTalk  time.Time
+
+	mu      sync.Mutex // guards busy, leaving and history
 	busy    bool
+	leaving bool // said goodbye; about to go
 	history []ai.Turn
 }
 
@@ -90,7 +100,7 @@ func (r *Room) handleAI(c *Client, msg protocol.ClientMsg) {
 	case "say":
 		r.partnerSay(c, msg.Body)
 	case "dismiss":
-		if r.removePartner(c.state.ID) {
+		if r.removePartner(c.state.ID, nil) {
 			c.trySend(protocol.ServerMsg{T: "aiPartner"})
 		}
 	default:
@@ -115,6 +125,7 @@ func (r *Room) summonPartner(c *Client, msg protocol.ClientMsg) {
 		defer cancel()
 		started := time.Now()
 		greeting, err := r.brain.Greeting(ctx, p.persona)
+		greeting, _ = ai.SplitFarewell(greeting) // a goodbye marker here would be a model slip
 		p.mu.Lock()
 		p.busy = false
 		if err == nil {
@@ -137,15 +148,23 @@ func (r *Room) partnerSay(c *Client, raw string) {
 	if body == "" {
 		return
 	}
-	r.mu.RLock()
+	r.mu.Lock()
 	p := r.partners[c.state.ID]
-	r.mu.RUnlock()
+	if p != nil {
+		p.lastTalk = time.Now() // talking keeps it around even if you wander off
+	}
+	r.mu.Unlock()
 	if p == nil {
 		c.trySend(protocol.ServerMsg{T: "aiPartner", Error: errNoPartner.Error()})
 		return
 	}
 
 	p.mu.Lock()
+	if p.leaving {
+		p.mu.Unlock()
+		c.trySend(protocol.ServerMsg{T: "aiPartner", Error: errPartnerLeaving.Error()})
+		return
+	}
 	if p.busy {
 		p.mu.Unlock()
 		c.trySend(protocol.ServerMsg{T: "aiPartner", Error: errPartnerBusy.Error()})
@@ -162,6 +181,11 @@ func (r *Room) partnerSay(c *Client, raw string) {
 		defer cancel()
 		started := time.Now()
 		reply, err := r.brain.Reply(ctx, p.persona, history)
+		// Any signal ends the chat — see ai/farewell.go. The partner's own
+		// words count too: a small model that misses an indirect goodbye
+		// ("I should get back to work") still tends to answer "goodbye!".
+		reply, marked := ai.SplitFarewell(reply)
+		leaving := err == nil && (marked || ai.SoundsLikeGoodbye(body) || ai.SoundsLikeGoodbye(reply))
 		p.mu.Lock()
 		p.busy = false
 		if err != nil {
@@ -172,6 +196,7 @@ func (r *Room) partnerSay(c *Client, raw string) {
 			}
 		} else {
 			p.remember(ai.SpeakerPartner, reply)
+			p.leaving = leaving
 		}
 		p.mu.Unlock()
 		if err != nil {
@@ -181,26 +206,37 @@ func (r *Room) partnerSay(c *Client, raw string) {
 		}
 		log.Printf("ai partner %s replied in %s", p.state.ID, time.Since(started).Round(time.Millisecond))
 		r.sendForPartner(p, partnerSays(p, reply))
+		if leaving {
+			// Linger long enough for the goodbye bubble to be read.
+			time.AfterFunc(r.farewellDelay, func() { r.partnerLeaves(p, leaveFarewell) })
+		}
 	}()
 }
 
 // sendForPartner delivers a brain result to p's owner — unless p was
 // dismissed (or its owner left) while the brain was thinking, in which case
-// the line is dropped. Runs off the owner's readPump, so it can't use
-// c.trySend; it sends under r.mu like the broadcast helpers do, which is what
-// keeps it from racing remove()'s close of the channel.
+// the line is dropped.
 func (r *Room) sendForPartner(p *partner, m protocol.ServerMsg) {
+	r.sendToPlayer(p.ownerID, m, p)
+}
+
+// sendToPlayer queues m for the player with id, if connected — and, when
+// onlyIf is non-nil, only while onlyIf is still that player's partner. Safe
+// from any goroutine (unlike c.trySend): it sends under r.mu like the
+// broadcast helpers do, which is what keeps it from racing remove()'s close
+// of the channel.
+func (r *Room) sendToPlayer(id string, m protocol.ServerMsg, onlyIf *partner) {
 	buf, err := json.Marshal(m)
 	if err != nil {
 		return
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if r.partners[p.ownerID] != p {
+	if onlyIf != nil && r.partners[id] != onlyIf {
 		return
 	}
 	for c := range r.clients {
-		if c.state.ID == p.ownerID {
+		if c.state.ID == id {
 			select {
 			case c.send <- buf:
 			default:
@@ -237,6 +273,12 @@ func (r *Room) addPartner(owner *Client, msg protocol.ClientMsg) (*partner, erro
 	if r.partners[ownerID] != nil {
 		return nil, errHasPartner
 	}
+	// PLAN §8.2 caps: AI partners ≤ half the seats, and people ≥ partners.
+	// The second holds by construction — one partner per connected person,
+	// and partners leave with their owners — so only the first needs a check.
+	if len(r.partners) >= maxRoomPartners {
+		return nil, errRoomFull
+	}
 	if r.seatTakenLocked(seatID) {
 		return nil, errSeatTaken
 	}
@@ -265,12 +307,16 @@ func (r *Room) addPartner(owner *Client, msg protocol.ClientMsg) (*partner, erro
 	return p, nil
 }
 
-// removePartner drops ownerID's partner, if any, and tells everyone its avatar
-// left. Reports whether there was one. It never messages the owner — on the
-// disconnect path the owner's send channel is already closed.
-func (r *Room) removePartner(ownerID string) bool {
+// removePartner drops ownerID's partner — any, or only `want` if non-nil (so
+// a timer set for one partner can't remove a newer one) — and tells everyone
+// its avatar left. Reports whether it removed one. It never messages the
+// owner — on the disconnect path the owner's send channel is already closed.
+func (r *Room) removePartner(ownerID string, want *partner) bool {
 	r.mu.Lock()
 	p := r.partners[ownerID]
+	if p != nil && want != nil && p != want {
+		p = nil
+	}
 	if p != nil {
 		delete(r.partners, ownerID)
 		r.dirty = true

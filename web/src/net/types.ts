@@ -118,7 +118,8 @@ export interface EmoteMsg {
 /** Our AI partner's status; only its owner receives these. With `error` set,
  * a request failed and the partner state is unchanged. Otherwise `id` present
  * means a partner is with us (`name`, plus a persona blurb in `body`), absent
- * means it's gone. */
+ * means it's gone — and if it left on its own, `body` says why ("farewell":
+ * it said goodbye; "idle": we were away from it too long). */
 export interface AiPartnerMsg {
   t: "aiPartner";
   id?: string;

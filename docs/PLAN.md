@@ -604,6 +604,28 @@
 >   **下次接續**：(1) 看 rate-limit 頁的實際免費額度與用量（gemini-3.5-flash-lite），評估一天能聊多少句；
 >   (2) 視需要調 prompt（Gemini 比 1B 聰明，可加當輪 TOPIC 當上下文）；(3) M3 離場規則（站起來/走開後 AI
 >   離開、全場 AI 數上限）。提醒：第一把 Tier 1 的 key 若不用，建議到 AI Studio 刪掉，避免誤用而扣款。
+> - 2026-12-17：**AI 夥伴 M3——離場規則與上限**（瀏覽器實測 OK，已 commit）。
+>   **道別就走**（`internal/ai/farewell.go`）：三種訊號任一成立——(a) system prompt 要模型道別時句尾加
+>   `[BYE]`（`SplitFarewell` 拿掉再顯示，能抓委婉的結束）；(b) 使用者那句符合道別關鍵字 `SoundsLikeGoodbye`
+>   （刻意窄：誤判會讓 AI 聊到一半走掉，比漏判糟——「nice to see you」「I'm off work」都不算；含中文再見/掰掰/
+>   先走了）；(c) **AI 自己的回話**符合道別關鍵字（實測 llama3.2:1b 對「I should get back to my work now」沒加
+>   標記、卻回了「goodbye」）。走之前 `p.leaving` 拒絕再 say（`errPartnerLeaving`），留 5 秒
+>   （`farewellDelay`）讓泡泡看得到再離開。用模型 `[BYE]` 標記而非結構化輸出：Ollama/Gemini 都適用、不用改 Brain 介面。
+>   **走開太久就走**（`internal/game/leave.go`）：`Run` 每秒 `sweepPartners`；owner「離開」＝站著，或坐著但離
+>   AI 超過 4.5 m（別桌）；離開且最後一次跟它說話都超過 **90 秒**（`partnerIdle`）就走；遠處用面板講話會重新
+>   計時、回到旁邊坐下則整個歸零。`awaySince`/`lastTalk` 受 `r.mu` 保護（鎖順序 r.mu → p.mu，沒有反向）。
+>   自己離開時送 owner `{"t":"aiPartner","name":"Emma","body":"farewell"|"idle"}`，前端跳通知說明原因。
+>   **上限**：全場 AI ≤ 座位一半＝`roomSeatCount`(49，**要跟 environment.ts 同步**)/2＝24，滿了回
+>   `errRoomFull`；「真人 ≥ AI」本來就成立（每人最多一位、owner 走 AI 跟著走），不另外檢查。前端按鈕沒有
+>   預先灰掉（實務上要 24+ 人才會碰到，server 的錯誤訊息就夠）。`removePartner(ownerID, want)` 加身分比對，
+>   計時器不會誤刪新召喚的夥伴；`sendForPartner` 抽出通用 `sendToPlayer`。
+>   **測試**：`ai` 新增 2 個（標記解析、道別關鍵字正反例）；`game` 新增 `leave_test.go` 3 個（道別→拒絕再說→
+>   通知 owner＋其他人看到 leave；坐著不走/站著但講話不走/回座歸零/別桌滿 90 秒才走；滿額拒絕）。全綠，game
+>   連跑 3 次。**Ollama 實測**（腳本 4 句對話）：一般對話沒誤判，委婉道別後 5 秒收到 `farewell`。
+>   **瀏覽器實測**（Gemini 大腦）：道別後 5 秒離開＋通知 ✅；站起來走開後因 idle 離開 ✅，但體感比 90 秒久——
+>   log 只記離開、看不出計時何時開始（遠處用面板講話會重算），所以 sweep 在「owner 離開／回來」時各印一行 log。
+>   **下次接續**：(1) 看 log 裡 `went away` 到 `left on its own (idle)` 是否約 90 秒；(2) 查 Gemini 免費額度；
+>   (3) M4（依程度調難度、換輪跟著換話題、AI 外觀區分）。
 
 ## Context（為什麼做這個）
 

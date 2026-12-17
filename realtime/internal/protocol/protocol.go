@@ -157,7 +157,10 @@ type PlayerState struct {
 // private to them (docs/PLAN.md 2026-12-02, display option A):
 //
 //	{"t":"aiPartner","id":"cd34","name":"Emma","body":"From Canada · likes hiking, jazz"}
-//	{"t":"aiPartner"}                          (the partner is gone)
+//	{"t":"aiPartner"}                          (the partner is gone — you dismissed it)
+//	{"t":"aiPartner","name":"Emma","body":"farewell"|"idle"}
+//	                                           (it left on its own: it said goodbye,
+//	                                            or you were away from it too long)
 //	{"t":"aiPartner","error":"that seat is taken"}
 //	{"t":"aiSay","id":"cd34","name":"Emma","body":"Hi! I'm Emma…","ts":1234567890123}
 //
