@@ -205,11 +205,16 @@ export type HostMsg =
   /** index 1-3 features that TOPIC board on the wall's big board; 0 clears it. */
   | { t: "host"; action: "feature"; key: string; index: number };
 
+/** The learner's English level; the AI partner talks to match it (M4). */
+export type AiLevel = "beginner" | "intermediate" | "advanced";
+
 /** AI partner commands. The server has no seat map, so "summon" carries the
- * seat (and the pose to sit in) the client picked — see engine/aiSeat.ts. */
+ * seat (and the pose to sit in) the client picked — see engine/aiSeat.ts.
+ * "level" changes how the partner talks from its next line on. */
 export type AiMsg =
-  | { t: "ai"; action: "summon"; seatId: string; x: number; z: number; yaw: number }
+  | { t: "ai"; action: "summon"; seatId: string; x: number; z: number; yaw: number; level: AiLevel }
   | { t: "ai"; action: "say"; body: string }
+  | { t: "ai"; action: "level"; level: AiLevel }
   | { t: "ai"; action: "dismiss" };
 
 export interface SendDmMsg {

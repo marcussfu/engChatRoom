@@ -626,6 +626,56 @@
 >   log 只記離開、看不出計時何時開始（遠處用面板講話會重算），所以 sweep 在「owner 離開／回來」時各印一行 log。
 >   **下次接續**：(1) 看 log 裡 `went away` 到 `left on its own (idle)` 是否約 90 秒；(2) 查 Gemini 免費額度；
 >   (3) M4（依程度調難度、換輪跟著換話題、AI 外觀區分）。
+> - 2026-12-18：M3 的 idle 計時 log 實測約 90 秒 ✅。**AI 夥伴 M4——程度、當輪話題、外觀**（瀏覽器實測 OK，
+>   已 commit）。
+>   **Brain 介面加 `ai.Setting{Level, Topic}`**（`internal/ai/setting.go`）：Persona 是「它是誰」（不變），Setting
+>   是「這段對話現在的狀況」（會變），每次 Greeting/Reply 都帶最新的，所以換程度、換輪下一句就生效。
+>   **程度**：初級／中級／高級，`levelGuide` 換掉 system prompt 裡跟程度有關的幾行。實測 llama3.2:1b 被要求
+>   「簡單」時會**模仿學習者的破英文**（"Me like cooking too"），所以初級特別加「簡單但文法一定正確、不要學對方的錯」，
+>   重測後正常；高級會自然用慣用語（"a lot on your plate"）。前端聊天面板上方「我的程度」選單，存 localStorage，
+>   summon 時帶 `level`、聊到一半換送 `{"t":"ai","action":"level"}`。
+>   **當輪話題**：`currentTopic()` 讀 session 快照（session 自己的鎖，不在 r.mu 底下呼叫）；system prompt 加
+>   「這輪話題是 X，適時帶回、但學習者想聊別的就跟著」。**換輪主動提**（`internal/game/topic.go`）：
+>   `broadcastSession` → `noteSession` 比對上次的話題，變了就對每位 AI 發一次 `ai.TopicCue`（新的
+>   `SpeakerCue`：送給模型當 user 位置的舞台指示，但**不存進 history**）；AI 正在回話或道別中就跳過（下一句
+>   自然會帶 Setting 裡的新話題）；失敗只記 log、不通知（使用者沒問什麼）。因為 AI 可能連講兩句（回話＋提新話題），
+>   `ReplyMessages` 把相鄰同角色訊息合併，避免某些 API 要求 user/assistant 交替。
+>   **外觀**：`partnerColors` 8 色，新 AI 拿目前最少人用的顏色；web `createAvatar(..., {ai:true})` 頭上加發光
+>   光環（torus、unlit、不投影），名牌底色改成它自己的顏色、往上移一點讓出光環。
+>   **測試**：ai 新增 4 個（同角色合併、prompt 跟著 Setting、ParseLevel…）；game `topic_test.go` 3 個（程度傳到
+>   brain 且可中途換、開始/下一輪 AI 主動提話題且回話帶 Topic、顏色分散）。全綠、連跑 3 次；web typecheck/lint/
+>   vitest 57/build 過。**Ollama 腳本實測**：初級→高級→開活動→初級，四段都照預期。
+>   **下次接續**：(1) 重啟 Go server → 瀏覽器實測：面板換程度、主持人開活動/下一輪時 AI 主動提話題、
+>   兩位以上 AI 顏色不同且有光環；(2) 測完 commit/push；(3) 之後：AI Host（§8.1）或規則 NPC（§8.3）。
+> - 2026-12-18（續）：M4 瀏覽器實測 OK（兩位 AI 同色是因為 `go run` 還是 M4 前啟動的舊版，重啟就好）。
+>   使用者回報 AI 面板擋住主持人面板，並附 SpotVirtual 截圖希望參考它的排版與選單——**UI 改版**（瀏覽器實測 OK、
+>   已 commit）。只參考版面模式（底部工具列、往上彈的選單、右側聊天欄、頭像選單），外觀、文字、品牌都是我們自己的。
+>   **底部工具列** `ui/BottomBar.tsx`（取代四個角落散落的 Hud 按鈕、StatusBar、DeviceMenu、主持按鈕）：左邊房間名＋
+>   連線狀態＋線上人數＋語音圓點；麥克風／鏡頭／分享螢幕（關著是紅色斜線圖示）；😊 表情、✋ 揮手／舉手、🤖 AI、
+>   🎓 主持、⋮ 更多（視角、裝置、操作說明）；右邊 💬 聊天（未讀數）、👥 人物、頭像選單（狀態、耳機模式）。
+>   通用元件 `ui/BarMenu.tsx`（按鈕＋往上彈的 popover，點外面或 Esc 關；`keepMounted` 讓主持面板關掉時打到一半的話題不會消失）；
+>   tooltip 用 CSS `data-tip`。圖示改用 `lucide-react`（ISC 授權，新依賴）。
+>   **房間聊天改成右側整條聊天欄**（`ui/Chat.tsx`，寬螢幕 ≥1100px 預設打開；收起時新訊息算未讀，進房重播的歷史不算）。
+>   AI 面板／人物視窗的右邊距改用 CSS 變數 `--dock-right`，聊天欄打開時自動讓到它左邊——主持面板在工具列裡，
+>   從此不會再跟它們疊在一起（先前加的 `host__panel--shifted` 就拿掉了）。Hud 只剩對話區提示。
+>   **檢查**：web typecheck/lint/vitest 57 過（沒有能截圖的瀏覽器工具，畫面要使用者看）。
+>   **下次接續**：(1) 瀏覽器看新排版：每個按鈕的 tooltip 和選單、聊天欄開關與未讀數、AI 面板讓位、窄視窗；
+>   (2) 沒問題就 commit/push（M4 和改版一起）；(3) 可再參考的：左側成員名單（線上的人＋AI，點了開資料）。
+> - 2026-12-18（續二）：使用者再附 SpotVirtual 截圖（左側成員名單、點人後私訊出現在右側欄、可放大到中間），
+>   問跟其他人／AI 的對話能不能這樣呈現——**對話整合**（瀏覽器實測 OK，跟 M4、UI 改版同一個 commit）。
+>   **一個 `view` 管右側欄**（`ui/convView.ts`：`room` | `person(id)` | `ai`，null＝收起）：`ui/Conversation.tsx`
+>   一次顯示一段對話，訊息統一成「名字＋時間、同一人 5 分鐘內的連續訊息合併」的樣式；標頭有放大（⤢，蓋住中間、
+>   寬螢幕限 900px 行寬）和收起。**取代**浮動的 AiPartnerPanel、PeoplePanel（分頁）和上一版的 Chat 側欄。
+>   **左側成員名單** `ui/MemberList.tsx`：房間聊天、真人（含自己、狀態圓點、✋）、AI 夥伴（標你的／誰的）、
+>   已離開但有私訊的人；每列有未讀數。資料來自 Game 新的 `onRoster`（快照裡名單、名字、狀態、座位、owner 有變才發，
+>   不是每個 tick）。私訊資料結構沿用 `peopleTabs.ts`（pending/failed/gone 邏輯不變），只是不再有分頁 UI。
+>   未讀：房間／AI 不在畫面上就累加，私訊沿用 receiveDm 的 viewing 判斷；工具列 💬 顯示全部未讀總和。
+>   右側欄收起時有人私訊 → 自動打開到那段（不搶焦點），跟舊人物視窗行為一致。狀態（status）從 BottomBar 提到 App，
+>   成員名單才能顯示自己的狀態。工具列「人物」改成「成員」開關左側名單。
+>   Windows 檔名不分大小寫：`conversation.ts` 跟 `Conversation.tsx` 撞名，型別檔改叫 `convView.ts`。
+>   **檢查**：typecheck/lint/vitest 59 過。
+>   **下次接續**：(1) 查 Gemini 免費額度；(2) AI Host（§8.1，主持人帶活動、宣布換輪）或規則 NPC（§8.3）；
+>   (3) 成員名單可再加：點自己開個人選單、在名單上直接看到 AI 是誰的、搜尋。
 
 ## Context（為什麼做這個）
 

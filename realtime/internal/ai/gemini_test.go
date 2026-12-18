@@ -41,7 +41,7 @@ func TestGeminiReplyRequestShape(t *testing.T) {
 	})
 	b := &GeminiBrain{APIKey: "secret", Model: "gemini-test", BaseURL: srv.URL}
 
-	reply, err := b.Reply(context.Background(), emma, []Turn{
+	reply, err := b.Reply(context.Background(), emma, Setting{}, []Turn{
 		{Speaker: SpeakerUser, Text: "hi"},
 		{Speaker: SpeakerPartner, Text: "Hi! I'm Emma."},
 		{Speaker: SpeakerUser, Text: "I like hiking"},
@@ -74,7 +74,7 @@ func TestGeminiThinkingLevelPassesThrough(t *testing.T) {
 	var got geminiRequest
 	srv := fakeGemini(t, http.StatusOK, geminiOK, func(_ *http.Request, req geminiRequest) { got = req })
 	b := &GeminiBrain{APIKey: "k", Model: "m", BaseURL: srv.URL, ThinkingLevel: "minimal"}
-	if _, err := b.Greeting(context.Background(), emma); err != nil {
+	if _, err := b.Greeting(context.Background(), emma, Setting{}); err != nil {
 		t.Fatal(err)
 	}
 	if got.GenerationConfig.ThinkingConfig == nil || got.GenerationConfig.ThinkingConfig.ThinkingLevel != "MINIMAL" {
@@ -95,14 +95,14 @@ func TestGeminiErrors(t *testing.T) {
 	}
 	for _, c := range cases {
 		srv := fakeGemini(t, c.status, c.body, nil)
-		_, err := (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: srv.URL}).Greeting(context.Background(), emma)
+		_, err := (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: srv.URL}).Greeting(context.Background(), emma, Setting{})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", c.name, err, c.want)
 		}
 	}
 
 	limited := fakeGemini(t, 429, `{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED"}}`, nil)
-	_, err := (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: limited.URL}).Greeting(context.Background(), emma)
+	_, err := (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: limited.URL}).Greeting(context.Background(), emma, Setting{})
 	if !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("429 err = %v, want ErrRateLimited", err)
 	}

@@ -15,6 +15,7 @@
     "@babylonjs/core": "^8.6.1",
     "@babylonjs/procedural-textures": "^8.6.1",
     "livekit-client": "^2.22.3",
+    "lucide-react": "^1.94.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recast-navigation": "^0.43.1"

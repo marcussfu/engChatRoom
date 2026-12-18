@@ -46,16 +46,16 @@ type GeminiBrain struct {
 
 const geminiBaseURL = "https://generativelanguage.googleapis.com"
 
-func (b *GeminiBrain) Greeting(ctx context.Context, p Persona) (string, error) {
-	return b.generate(ctx, GreetingMessages(p))
+func (b *GeminiBrain) Greeting(ctx context.Context, p Persona, s Setting) (string, error) {
+	return b.generate(ctx, GreetingMessages(p, s))
 }
 
-func (b *GeminiBrain) Reply(ctx context.Context, p Persona, history []Turn) (string, error) {
+func (b *GeminiBrain) Reply(ctx context.Context, p Persona, s Setting, history []Turn) (string, error) {
 	turns := b.HistoryTurns
 	if turns <= 0 {
 		turns = 20
 	}
-	return b.generate(ctx, ReplyMessages(p, history, turns))
+	return b.generate(ctx, ReplyMessages(p, s, history, turns))
 }
 
 type geminiPart struct {

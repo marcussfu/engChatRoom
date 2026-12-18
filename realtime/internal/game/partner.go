@@ -21,9 +21,15 @@ import (
 // or disconnects, or on its own (M3, see leave.go) after saying goodbye or
 // once the owner has been away from it too long.
 
+// partnerColors tint AI partners (M4): each new partner takes the colour
+// fewest partners are wearing, so two AIs in view rarely match. Softer tones
+// than the players' avatarColors; the halo and name tag (web) mark them as AI.
+var partnerColors = []string{
+	"#6e56cf", "#12a594", "#d6409f", "#3e63dd",
+	"#978365", "#46a758", "#e54666", "#0d74ce",
+}
+
 const (
-	// partnerColor sets AI partners apart from the round-robin player colours.
-	partnerColor = "#6e56cf"
 	// maxPartnerTurns bounds a conversation's memory; the oldest turns drop
 	// first. (What a brain actually sends per call can be a shorter window —
 	// see ai.OllamaBrain.HistoryTurns.)
@@ -76,10 +82,17 @@ type partner struct {
 	awaySince time.Time
 	lastTalk  time.Time
 
-	mu      sync.Mutex // guards busy, leaving and history
+	mu      sync.Mutex // guards busy, leaving, level and history
 	busy    bool
-	leaving bool // said goodbye; about to go
+	leaving bool     // said goodbye; about to go
+	level   ai.Level // the owner's English level (M4); they can change it
 	history []ai.Turn
+}
+
+// setting is what p's next brain call should know: the owner's level and the
+// current round's topic. Caller holds p.mu (not r.mu — see currentTopic).
+func (r *Room) setting(p *partner) ai.Setting {
+	return ai.Setting{Level: p.level, Topic: r.currentTopic()}
 }
 
 // remember appends to history. Caller holds p.mu.
@@ -99,6 +112,15 @@ func (r *Room) handleAI(c *Client, msg protocol.ClientMsg) {
 		r.summonPartner(c, msg)
 	case "say":
 		r.partnerSay(c, msg.Body)
+	case "level":
+		r.mu.RLock()
+		p := r.partners[c.state.ID]
+		r.mu.RUnlock()
+		if p != nil {
+			p.mu.Lock()
+			p.level = ai.ParseLevel(msg.Level)
+			p.mu.Unlock()
+		}
 	case "dismiss":
 		if r.removePartner(c.state.ID, nil) {
 			c.trySend(protocol.ServerMsg{T: "aiPartner"})
@@ -120,11 +142,14 @@ func (r *Room) summonPartner(c *Client, msg protocol.ClientMsg) {
 
 	// addPartner created p already busy, so no "say" slips in before the
 	// greeting.
+	p.mu.Lock()
+	setting := r.setting(p)
+	p.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), r.brainTimeout)
 		defer cancel()
 		started := time.Now()
-		greeting, err := r.brain.Greeting(ctx, p.persona)
+		greeting, err := r.brain.Greeting(ctx, p.persona, setting)
 		greeting, _ = ai.SplitFarewell(greeting) // a goodbye marker here would be a model slip
 		p.mu.Lock()
 		p.busy = false
@@ -174,13 +199,14 @@ func (r *Room) partnerSay(c *Client, raw string) {
 	p.remember(ai.SpeakerUser, body)
 	// The brain gets its own copy: history may be trimmed in place later.
 	history := append([]ai.Turn(nil), p.history...)
+	setting := r.setting(p)
 	p.mu.Unlock()
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), r.brainTimeout)
 		defer cancel()
 		started := time.Now()
-		reply, err := r.brain.Reply(ctx, p.persona, history)
+		reply, err := r.brain.Reply(ctx, p.persona, setting, history)
 		// Any signal ends the chat — see ai/farewell.go. The partner's own
 		// words count too: a small model that misses an indirect goodbye
 		// ("I should get back to work") still tends to answer "goodbye!".
@@ -287,6 +313,7 @@ func (r *Room) addPartner(owner *Client, msg protocol.ClientMsg) (*partner, erro
 		ownerID: ownerID,
 		persona: persona,
 		busy:    true, // until its greeting is done
+		level:   ai.ParseLevel(msg.Level),
 
 		state: protocol.PlayerState{
 			ID:     newID(),
@@ -295,7 +322,7 @@ func (r *Room) addPartner(owner *Client, msg protocol.ClientMsg) (*partner, erro
 			Z:      msg.Z,
 			Yaw:    msg.Yaw,
 			Anim:   protocol.AnimIdle,
-			Color:  partnerColor,
+			Color:  r.partnerColorLocked(),
 			SeatID: seatID,
 			AI:     true,
 			Owner:  ownerID,
@@ -305,6 +332,22 @@ func (r *Room) addPartner(owner *Client, msg protocol.ClientMsg) (*partner, erro
 	r.partners[ownerID] = p
 	r.dirty = true
 	return p, nil
+}
+
+// partnerColorLocked picks the partner colour fewest current partners wear,
+// first in partnerColors on a tie. Caller holds r.mu.
+func (r *Room) partnerColorLocked() string {
+	used := make(map[string]int, len(r.partners))
+	for _, p := range r.partners {
+		used[p.state.Color]++
+	}
+	best := partnerColors[0]
+	for _, c := range partnerColors[1:] {
+		if used[c] < used[best] {
+			best = c
+		}
+	}
+	return best
 }
 
 // removePartner drops ownerID's partner — any, or only `want` if non-nil (so

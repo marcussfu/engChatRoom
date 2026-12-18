@@ -29,15 +29,17 @@ func (s *scriptBrain) answer(ctx context.Context) (string, error) {
 	return s.text, nil
 }
 
-func (s *scriptBrain) Greeting(ctx context.Context, _ Persona) (string, error) { return s.answer(ctx) }
-func (s *scriptBrain) Reply(ctx context.Context, _ Persona, _ []Turn) (string, error) {
+func (s *scriptBrain) Greeting(ctx context.Context, _ Persona, _ Setting) (string, error) {
+	return s.answer(ctx)
+}
+func (s *scriptBrain) Reply(ctx context.Context, _ Persona, _ Setting, _ []Turn) (string, error) {
 	return s.answer(ctx)
 }
 
 func TestFallbackPrefersPrimary(t *testing.T) {
 	p, s := &scriptBrain{text: "primary"}, &scriptBrain{text: "secondary"}
 	b := &FallbackBrain{Primary: p, Secondary: s}
-	if got, err := b.Greeting(context.Background(), emma); err != nil || got != "primary" || s.calls != 0 {
+	if got, err := b.Greeting(context.Background(), emma, Setting{}); err != nil || got != "primary" || s.calls != 0 {
 		t.Fatalf("got %q, %v (secondary calls %d); want primary only", got, err, s.calls)
 	}
 }
@@ -46,7 +48,7 @@ func TestFallbackOnError(t *testing.T) {
 	p, s := &scriptBrain{err: errors.New("boom")}, &scriptBrain{text: "secondary"}
 	b := &FallbackBrain{Primary: p, Secondary: s}
 	for i := 0; i < 2; i++ {
-		if got, err := b.Reply(context.Background(), emma, nil); err != nil || got != "secondary" {
+		if got, err := b.Reply(context.Background(), emma, Setting{}, nil); err != nil || got != "secondary" {
 			t.Fatalf("got %q, %v; want secondary", got, err)
 		}
 	}
@@ -62,15 +64,15 @@ func TestFallbackCooldownAfterRateLimit(t *testing.T) {
 	s := &scriptBrain{text: "secondary"}
 	b := &FallbackBrain{Primary: p, Secondary: s, Cooldown: time.Minute, now: func() time.Time { return now }}
 
-	b.Greeting(context.Background(), emma)
-	b.Greeting(context.Background(), emma) // within the cooldown: primary skipped
+	b.Greeting(context.Background(), emma, Setting{})
+	b.Greeting(context.Background(), emma, Setting{}) // within the cooldown: primary skipped
 	if p.calls != 1 || s.calls != 2 {
 		t.Fatalf("calls primary=%d secondary=%d, want 1 and 2", p.calls, s.calls)
 	}
 
 	now = now.Add(61 * time.Second)
 	p.err, p.text = nil, "primary again"
-	if got, _ := b.Greeting(context.Background(), emma); got != "primary again" {
+	if got, _ := b.Greeting(context.Background(), emma, Setting{}); got != "primary again" {
 		t.Fatalf("after cooldown got %q, want primary back", got)
 	}
 }
@@ -80,7 +82,7 @@ func TestFallbackPrimaryTimeoutLeavesTimeForSecondary(t *testing.T) {
 	b := &FallbackBrain{Primary: p, Secondary: s, PrimaryTimeout: 20 * time.Millisecond}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if got, err := b.Greeting(ctx, emma); err != nil || got != "secondary" {
+	if got, err := b.Greeting(ctx, emma, Setting{}); err != nil || got != "secondary" {
 		t.Fatalf("got %q, %v; want secondary after primary timed out", got, err)
 	}
 }
@@ -90,7 +92,7 @@ func TestFallbackStopsWhenCallerGivesUp(t *testing.T) {
 	b := &FallbackBrain{Primary: p, Secondary: s, PrimaryTimeout: time.Second}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := b.Greeting(ctx, emma); err == nil || s.calls != 0 {
+	if _, err := b.Greeting(ctx, emma, Setting{}); err == nil || s.calls != 0 {
 		t.Fatalf("err = %v, secondary calls = %d; want an error and no fallback", err, s.calls)
 	}
 }

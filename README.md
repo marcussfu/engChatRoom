@@ -79,7 +79,7 @@ participant (they walk over and click a chair themselves). People in white chair
 
 1. Add a line to `realtime/.env`: `HOST_KEY=some string only you know` (without it, nobody can
    become host), then restart the server.
-2. In the browser, bottom-right **🎓 Host** → enter that same key → set the round count, minutes
+2. In the browser, **🎓 Host** in the bottom bar → enter that same key → set the round count, minutes
    per round, and topics (one per line; leave blank to use the built-in topics; if there are fewer
    topics than rounds they repeat) → **▶ Start session**. The key is only ever stored in your own
    browser's localStorage.
@@ -114,14 +114,14 @@ connection gets locked out after 5 wrong guesses and has to refresh to try again
 
 ### Status / Emotes / Raise hand
 
-A small toolbar at the bottom-center of the screen, needing no LiveKit or setup at all:
+Everything is in the bottom bar, needing no LiveKit or setup at all:
 
-- **Status dropdown**: 🟢 Free to chat / 📅 In a meeting / 🍔 Eating / 🎯 Focused — others see the
+- **Status** (click your avatar circle at the right end of the bar): 🟢 Free to chat / 📅 In a meeting / 🍔 Eating / 🎯 Focused — others see the
   matching icon above your head ("Free to chat" is the default and isn't shown specially, so the
   room isn't cluttered with icons over everyone's head).
-- **👋👏❤️😂 emotes**: click one and your avatar pops the matching icon above its head, which
+- **😊 emotes** (👋👏❤️😂): click one and your avatar pops the matching icon above its head, which
   floats up and fades out (~2 seconds), visible to everyone.
-- **✋ Raise hand**: a toggle, stays shown above your head until you turn it off yourself.
+- **✋ Raise hand** (in the hand menu, next to a 👋 wave): a toggle, stays shown above your head until you turn it off yourself.
 
 Avatars are still placeholder capsules with no skeleton, so status/emotes are drawn as a small
 icon above the head rather than an actual animation.
@@ -129,9 +129,9 @@ icon above the head rather than an actual animation.
 ### AI partner (in progress)
 
 Sit down first (a table chair or a sofa; the button is greyed out while you're standing), then click
-**🤖 Summon AI partner** in the bottom toolbar and an AI partner with a random persona sits down
+**🤖 Summon AI** in the bottom bar and an AI partner with a random persona sits down
 across the table from you (or at the nearest free seat within 4m) with a name tag above its
-head. Everyone sees it sitting there, but the conversation is private: only you see the chat panel
+head. Everyone sees it sitting there, but the conversation is private: only you see its conversation (in the right sidebar)
 on the right and the speech bubble above its head. **👋 End conversation** sends it away, and it
 also leaves if you disconnect. It also **leaves on its own**:
 
@@ -144,6 +144,17 @@ also leaves if you disconnect. It also **leaves on its own**:
   later.
 
 When it leaves on its own, a notice at the top of the screen says why.
+
+Fitting the partner to you:
+
+- **Your level**: pick **我的程度** (beginner / intermediate / advanced) at the top of the chat
+  panel. Beginner gets short, simple (but always correct) sentences and easy questions. Advanced
+  gets natural speech with idioms, and tips on sounding more natural. You can change it mid-chat,
+  and the browser remembers it for the next partner.
+- **The round's topic**: during a session the partner knows the current round's topic and steers
+  back to it. When a round brings a new topic, it brings it up by itself.
+- **Looks**: each AI partner gets its own colour, a glowing halo, and a name tag in that colour,
+  so AIs are easy to tell from people and from each other.
 
 By default the partner just repeats what you say (the echo brain: no model, no API key). For real
 conversation, connect a **free local model through Ollama**. It runs on your own machine, needs no
@@ -178,23 +189,28 @@ whenever Gemini fails. That covers a used-up quota, a network failure, a bad key
 30 seconds. After a quota error, Ollama handles every reply for the next 60 seconds without retrying
 Gemini first. The server log prints `ai fallback: ...` whenever it switches.
 
-### Profile cards / private messages
+### Member list / conversations / private messages
 
-Click anyone's avatar (in third-person view) and the **people window** opens on the right. Everyone
-you've clicked lives in that one window, **switched via tabs along the bottom** (a tab's × closes
-that person):
+Two sidebars, both opened from the bottom bar:
 
-- **A person**: their name, status (free to chat / in a meeting…), whether their hand is raised,
-  where they're sitting, and right below that your **private chat** with them — only the two of
-  you see it. A sent message shows "sending…" until the server confirms it, and is marked "⚠ not
-  sent" if no confirmation arrives within 5 seconds.
-- **An AI partner**: its name, country and interests, and who summoned it. If it's yours you can
-  open its conversation from here; nobody else's AI conversation is visible to you.
+- **👥 Members** (left): the room chat at the top, then everyone here — people (with a status dot,
+  and ✋ if their hand is up), then AI partners (yours is marked). People who left but whose private
+  chat you still have are listed under "left". A red count shows unread messages.
+- **💬 Chat** (right): the one conversation you're looking at — the **room chat**, a **private
+  chat**, or **your AI partner**. Pick one by clicking a row in the member list, or someone's avatar
+  in the 3D view. The ⤢ button at the top grows it over the middle of the screen for a long talk;
+  ⤡ shrinks it back. The bar's 💬 badge counts every unread message.
 
-When someone messages you the window opens on their tab by itself (without stealing focus from
-whatever you're typing); once closed, the **👥 People** button in the bottom toolbar reopens it and
-shows an unread count. Private messages **aren't saved**: a refresh or reconnect clears them, and
-once the other person leaves their tab is read-only.
+- **A person**: the header shows their status and where they're sitting; below is your **private
+  chat** — only the two of you see it. A sent message shows "sending…" until the server confirms it,
+  and is marked "⚠ not sent" if no confirmation arrives within 5 seconds.
+- **Your AI partner**: the conversation, the **my level** picker and 👋 End conversation.
+- **Someone else's AI partner**: its persona and who summoned it; its conversation is only visible
+  to that person.
+
+When someone messages you while the right sidebar is closed, it opens on their chat by itself
+(without stealing focus from whatever you're typing). Private messages **aren't saved**: a refresh
+or reconnect clears them, and once the other person leaves their chat is read-only.
 
 ### Sofas / broadcast zone
 
@@ -229,24 +245,27 @@ WASD / arrow keys to move · click the floor to walk there (automatically routes
 navmesh pathfinding) · click a chair to sit (click again to stand) · drag to orbit the camera ·
 scroll to zoom · `V` to toggle first/third person.
 
-Top-right HUD (clickable once LiveKit is connected, except headphones mode):
-- 🎤 microphone toggle
+The bottom bar, left to right (media buttons work once LiveKit is connected; hover any button for a tooltip):
+- the room, connection status, people online and a voice-status dot
+- 🎤 microphone toggle (red with a slash while off)
 - 📷 camera toggle — once on, others see a video plane above your avatar (a billboard that always
   faces the camera)
 - 🖥️ screen share — opens the browser's share picker; also shown above your avatar (sharing the
   same billboard as the camera feed; if both are on, screen share takes priority); stopping via
   the browser's native "stop sharing" bar also updates the button state
-- 🎧 headphones mode — once on, you can't hear anyone regardless of distance (can be toggled even
-  without LiveKit connected)
-- ⚙️ devices — choose a microphone/camera source (device names only show up after you've granted
-  permission once, a browser privacy restriction)
+- 😊 emotes, ✋ wave / raise hand, 🤖 AI partner, 🎓 host controls
+- ⋮ more — switch first/third person (V), pick the microphone/camera source (device names only
+  show up after you've granted permission once, a browser privacy restriction), and the controls
+- on the right: 👥 **members** (the left sidebar), 💬 **chat** (the conversation sidebar; a red
+  count shows messages you missed), and your avatar circle — status, plus 🎧 headphones mode (once on, you can't hear
+  anyone regardless of distance, except announcements from the broadcast zone)
 
 Voice runs over LiveKit: it connects automatically on joining the room (it won't auto-enable your
 mic/camera, to avoid a permission prompt the moment the page loads); everyone's volume in the same
 room is adjusted by avatar distance (full volume within 3m, silent beyond 10m; headphones mode
 mutes everyone regardless of distance).
-If `realtime/.env` isn't configured, the HUD shows "Voice not configured"; everything else still
-works.
+If `realtime/.env` isn't configured, the media buttons stay grey and their tooltip says "Voice not
+configured"; everything else still works.
 
 ---
 

@@ -37,8 +37,9 @@ const (
 //	{"t":"host","action":"start","key":"...","rounds":4,"roundSeconds":900,"topics":["Food"]}
 //	{"t":"host","action":"next"|"end","key":"..."}
 //	{"t":"host","action":"extend","key":"...","seconds":120}
-//	{"t":"ai","action":"summon","seatId":"3w","x":-6.05,"z":-2,"yaw":-1.57}
+//	{"t":"ai","action":"summon","seatId":"3w","x":-6.05,"z":-2,"yaw":-1.57,"level":"beginner"}
 //	{"t":"ai","action":"say","body":"I love hiking"}
+//	{"t":"ai","action":"level","level":"advanced"}
 //	{"t":"ai","action":"dismiss"}
 //	{"t":"dm","to":"ab12","body":"hi!"}
 type ClientMsg struct {
@@ -74,7 +75,10 @@ type ClientMsg struct {
 	// AI partner ("ai" messages) reuse Action, plus SeatID/X/Z/Yaw for
 	// "summon" (where the partner should sit — the server has no seat map, so
 	// the client picks the seat; see internal/game/partner.go) and Body for
-	// "say". The owner must be seated to summon one.
+	// "say". The owner must be seated to summon one. Level is the learner's
+	// English level ("beginner"|"intermediate"|"advanced"), sent with
+	// "summon" and with "level" to change it mid-chat.
+	Level string `json:"level"`
 
 	// To is a private message's recipient ("dm"); the text rides Body.
 	To string `json:"to"`

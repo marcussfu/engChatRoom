@@ -23,6 +23,7 @@ export function createAvatar(
   scene: Scene,
   color: string,
   shadows?: ShadowGenerator,
+  opts: { ai?: boolean } = {},
 ): TransformNode {
   const root = new TransformNode("avatar", scene);
   const c = Color3.FromHexString(color);
@@ -56,7 +57,27 @@ export function createAvatar(
     shadows.addShadowCaster(nose);
   }
 
+  if (opts.ai) addHalo(root, c, scene);
+
   return root;
+}
+
+/** A softly glowing ring floating over an AI partner's head (M4), so it
+ * reads as an AI at a glance, even from behind or without its name tag in
+ * view. Unlit (emissive only) and shadowless: a marker, not part of the body. */
+function addHalo(root: TransformNode, c: Color3, scene: Scene): void {
+  const mat = new StandardMaterial("avatarHalo", scene);
+  mat.disableLighting = true;
+  mat.emissiveColor = Color3.Lerp(c, Color3.White(), 0.45);
+  mat.alpha = 0.9;
+  const halo = MeshBuilder.CreateTorus(
+    "avatarHalo",
+    { diameter: 0.44, thickness: 0.05, tessellation: 24 },
+    scene,
+  );
+  halo.material = mat;
+  halo.position.y = AVATAR_HEIGHT + 0.1;
+  halo.parent = root;
 }
 
 /** Re-tint an existing avatar (server assigns our colour only after connect). */

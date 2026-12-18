@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Game } from "./engine/Game";
+import type { PlayerProfile } from "./engine/profile";
 import type { MediaStatus } from "./media/livekit";
 import type { ConnStatus } from "./net/socket";
-import type { SessionState, TopicCard } from "./net/types";
-import { AiPartnerPanel, type AiLine, type AiPartnerInfo } from "./ui/AiPartnerPanel";
-import type { PlayerProfile } from "./engine/profile";
-import { Chat, type ChatEntry } from "./ui/Chat";
-import { DeviceMenu } from "./ui/DeviceMenu";
-import { PeoplePanel } from "./ui/PeoplePanel";
+import type { AiLevel, PlayerStatus, SessionState, TopicCard } from "./net/types";
+import { loadAiLevel, saveAiLevel } from "./ui/aiLevel";
+import { BottomBar } from "./ui/BottomBar";
+import { Conversation, type AiLine, type AiPartnerInfo, type ChatEntry } from "./ui/Conversation";
+import { sameView, viewedPerson, type ConvView } from "./ui/convView";
+import { Hud } from "./ui/Hud";
+import { MemberList } from "./ui/MemberList";
 import {
   addPending,
-  closeTab,
   DM_ACK_TIMEOUT_MS,
   failPending,
   markAllGone,
@@ -20,11 +21,8 @@ import {
   totalUnread,
   type PersonTab,
 } from "./ui/peopleTabs";
-import { HostConsole } from "./ui/HostConsole";
-import { Hud } from "./ui/Hud";
 import { RoundNotice, type Notice } from "./ui/RoundNotice";
 import { SessionPanel } from "./ui/SessionPanel";
-import { StatusBar } from "./ui/StatusBar";
 import { TopicLightbox, toEmbeddableUrl } from "./ui/TopicLightbox";
 
 function guestName(): string {
@@ -46,6 +44,9 @@ function zoneLabel(zoneId: string): string {
 const MAX_CHAT_HISTORY = 100;
 const MAX_AI_LINES = 100;
 const NOTICE_MS = 8000;
+// Sidebars start open where there's room for them beside the 3D view.
+const CHAT_OPEN_MIN_WIDTH = 1100;
+const MEMBERS_OPEN_MIN_WIDTH = 1300;
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -53,12 +54,15 @@ export function App() {
   const selfIdRef = useRef("");
   const sessionActiveRef = useRef(false);
   const noticeTimerRef = useRef<number | undefined>(undefined);
+  const screenOverlayRef = useRef<HTMLDivElement>(null);
+
   const [status, setStatus] = useState<ConnStatus>("connecting");
   const [online, setOnline] = useState(1);
   const [firstPerson, setFirstPerson] = useState(false);
   const [zone, setZone] = useState<string | null>(null);
   const [broadcasting, setBroadcasting] = useState(false);
-  const [messages, setMessages] = useState<ChatEntry[]>([]);
+  const [myName] = useState(guestName);
+  const [myStatus, setMyStatus] = useState<PlayerStatus>("present");
   const [mediaStatus, setMediaStatus] = useState<MediaStatus>("idle");
   const [micEnabled, setMicEnabled] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
@@ -70,76 +74,81 @@ export function App() {
   const [hostResult, setHostResult] = useState<{ ok: boolean; error?: string } | null>(null);
   const [topicCard, setTopicCard] = useState<TopicCard | null>(null);
   const [screenEmbed, setScreenEmbed] = useState<string | null>(null);
-  const screenOverlayRef = useRef<HTMLDivElement>(null);
+  const [seated, setSeated] = useState(false);
+
+  // Layout (2026-12-18 feedback, SpotVirtual-style): a member list on the
+  // left, and on the right the one conversation you're looking at — `view`,
+  // null while that sidebar is closed. `expanded` grows it over the middle.
+  const [membersOpen, setMembersOpen] = useState(() => window.innerWidth >= MEMBERS_OPEN_MIN_WIDTH);
+  const [view, setView] = useState<ConvView | null>(() =>
+    window.innerWidth >= CHAT_OPEN_MIN_WIDTH ? { kind: "room" } : null,
+  );
+  const [lastView, setLastView] = useState<ConvView>({ kind: "room" });
+  const [expanded, setExpanded] = useState(false);
+  const [focusKey, setFocusKey] = useState(0);
+  // Game callbacks are created once, so they read the view through a ref.
+  const viewRef = useRef(view);
+
+  // Everyone else here, and the conversations.
+  const [roster, setRoster] = useState<PlayerProfile[]>([]);
+  const [room, setRoom] = useState<ChatEntry[]>([]);
+  const [roomUnread, setRoomUnread] = useState(0);
+  const [threads, setThreads] = useState<PersonTab[]>([]);
+  const [dmError, setDmError] = useState<string | null>(null);
   const [aiPartner, setAiPartner] = useState<AiPartnerInfo | null>(null);
   const [aiLines, setAiLines] = useState<AiLine[]>([]);
+  const [aiUnread, setAiUnread] = useState(0);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [aiOpen, setAiOpen] = useState(false);
   // Waiting on the partner's next line (a real model takes seconds — M2).
   const [aiThinking, setAiThinking] = useState(false);
-  const [seated, setSeated] = useState(false);
-  // The people window (2026-12-15 feedback): one tab per avatar clicked, and
-  // per person who messaged us.
-  const [people, setPeople] = useState<PersonTab[]>([]);
-  const [peopleActive, setPeopleActive] = useState<string | null>(null);
-  const [peopleOpen, setPeopleOpen] = useState(false);
-  const [dmError, setDmError] = useState<string | null>(null);
-  const [focusKey, setFocusKey] = useState(0);
-  // Read from Game callbacks, which are created once: whether the window is
-  // open, and which tab is on screen (null when closed).
-  const peopleOpenRef = useRef(false);
-  const peopleViewRef = useRef<string | null>(null);
+  // The learner's English level for AI partners (M4), remembered across visits.
+  const [aiLevel, setAiLevel] = useState<AiLevel>(loadAiLevel);
 
   useEffect(() => {
-    peopleOpenRef.current = peopleOpen;
-    peopleViewRef.current = peopleOpen ? peopleActive : null;
-  }, [peopleOpen, peopleActive]);
+    viewRef.current = view;
+    if (view) setLastView(view);
+    if (view?.kind === "room") setRoomUnread(0);
+    if (view?.kind === "ai") setAiUnread(0);
+    if (!view) setExpanded(false);
+  }, [view]);
 
-  /** Bring `profile`'s tab to the front (adding it if new), marking it read. */
-  const viewPerson = useCallback((profile: PlayerProfile) => {
-    setPeople((prev) => openTab(prev, profile));
-    setPeopleActive(profile.id);
-    setPeopleOpen(true);
-    setDmError(null);
-    setFocusKey((k) => k + 1);
+  /** Show conversation `v` in the right sidebar. `focus` puts the cursor in
+   * its input — only for something the user chose, never for an incoming
+   * message. */
+  const openView = useCallback((v: ConvView, focus = true) => {
+    if (v.kind === "person") {
+      const profile = gameRef.current?.profileOf(v.id);
+      setThreads((prev) => {
+        const t = prev.find((x) => x.id === v.id);
+        const p = profile ?? t?.profile;
+        return p ? openTab(prev, p) : prev;
+      });
+      setDmError(null);
+    }
+    setView(v);
+    viewRef.current = v;
+    if (focus) setFocusKey((k) => k + 1);
   }, []);
 
-  /** Switch to an existing tab, refreshing its profile if they're still here. */
-  const selectPerson = (id: string): void => {
-    const tab = people.find((t) => t.id === id);
-    if (!tab) return;
-    viewPerson(tab.gone ? tab.profile : (gameRef.current?.profileOf(id) ?? tab.profile));
-  };
+  /** An avatar was clicked in the 3D view. */
+  const onProfile = useCallback(
+    (p: PlayerProfile) => openView(p.ai && p.ownedByMe ? { kind: "ai" } : { kind: "person", id: p.id }),
+    [openView],
+  );
 
-  const closePerson = (id: string): void => {
-    const rest = closeTab(people, id);
-    setPeople(rest);
-    if (id === peopleActive) {
-      const next = rest[rest.length - 1];
-      setPeopleActive(next ? next.id : null);
-      if (!next) setPeopleOpen(false);
-    }
+  const toggleView = (v: ConvView): void => {
+    if (sameView(view, v)) setView(null);
+    else openView(v);
   };
 
   const sendDm = (to: string, body: string): void => {
     const ts = Date.now();
-    setPeople((prev) => addPending(prev, to, body, ts));
+    setThreads((prev) => addPending(prev, to, body, ts));
     gameRef.current?.sendDm(to, body);
     // No echo in time means it didn't arrive — the person left, or the server
     // is an older build that doesn't know "dm" yet (it ignores unknown types).
-    window.setTimeout(() => setPeople((prev) => failPending(prev, to, ts)), DM_ACK_TIMEOUT_MS);
+    window.setTimeout(() => setThreads((prev) => failPending(prev, to, ts)), DM_ACK_TIMEOUT_MS);
   };
-
-  const onPeopleClick = (): void => {
-    if (peopleOpen) {
-      setPeopleOpen(false);
-      return;
-    }
-    const t = people.find((x) => x.id === peopleActive) ?? people.find((x) => x.unread > 0) ?? people[0];
-    if (t) selectPerson(t.id);
-  };
-
-  const anyFailed = people.some((t) => t.id === peopleActive && t.lines.some((l) => l.state === "failed"));
 
   const addAiLine = useCallback((line: AiLine) => {
     setAiLines((prev) => [...prev, line].slice(-MAX_AI_LINES));
@@ -147,11 +156,16 @@ export function App() {
 
   const onAiClick = (): void => {
     if (aiPartner) {
-      setAiOpen((o) => !o);
+      toggleView({ kind: "ai" });
       return;
     }
-    setAiError(gameRef.current?.summonAiPartner() ?? null);
-    setAiOpen(true);
+    setAiError(gameRef.current?.summonAiPartner(aiLevel) ?? null);
+    openView({ kind: "ai" });
+  };
+
+  const changeStatus = (s: PlayerStatus): void => {
+    setMyStatus(s);
+    gameRef.current?.setStatus(s);
   };
 
   // The server drops a partner when its owner disconnects, so a reconnect
@@ -159,10 +173,10 @@ export function App() {
   useEffect(() => {
     if (status === "closed") {
       setAiPartner(null);
-      setAiOpen(false);
       setAiThinking(false);
+      setRoster([]);
       // Player ids don't survive a reconnect, so neither can these.
-      setPeople(markAllGone);
+      setThreads(markAllGone);
     }
   }, [status]);
 
@@ -176,8 +190,9 @@ export function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    const mountedAt = Date.now();
     const game = new Game(canvas, {
-      name: guestName(),
+      name: myName,
       onStatus: setStatus,
       onOnlineCount: setOnline,
       onFirstPerson: setFirstPerson,
@@ -223,11 +238,11 @@ export function App() {
         if (m.id) {
           setAiPartner({ id: m.id, name: m.name ?? "AI", blurb: m.body ?? "" });
           setAiLines([]);
-          setAiOpen(true);
+          setAiUnread(0);
           setAiThinking(true); // its greeting is on the way
+          openView({ kind: "ai" });
         } else {
           setAiPartner(null);
-          setAiOpen(false);
           setAiThinking(false);
           // It left on its own (M3) — say why; a dismissal needs no notice.
           const who = m.name ?? "AI 夥伴";
@@ -240,35 +255,46 @@ export function App() {
       },
       onAiSay: (m) => {
         setAiThinking(false);
+        if (viewRef.current?.kind !== "ai") setAiUnread((n) => n + 1);
         addAiLine({ fromMe: false, text: m.body, ts: m.ts });
       },
       onSeated: setSeated,
-      onProfile: viewPerson,
+      onProfile,
+      onRoster: (others) => {
+        setRoster(others);
+        // Keep each open private chat's header current (status, seat).
+        const byId = new Map(others.map((p) => [p.id, p]));
+        setThreads((prev) =>
+          prev.some((t) => byId.has(t.id)) ? prev.map((t) => (byId.has(t.id) ? { ...t, profile: byId.get(t.id)! } : t)) : prev,
+        );
+      },
       onDm: (m) => {
         if (m.error) {
           setDmError(m.error);
-          setPeople((prev) => failPending(prev, m.to));
+          setThreads((prev) => failPending(prev, m.to));
           return;
         }
         const self = selfIdRef.current;
         if (m.id === self) {
           setDmError(null);
-        } else if (m.id && !peopleOpenRef.current) {
-          // Someone messaged us while the window was closed: show their tab
-          // (without taking keyboard focus — see PeoplePanel's focusKey).
-          peopleOpenRef.current = true;
-          peopleViewRef.current = m.id;
-          setPeopleOpen(true);
-          setPeopleActive(m.id);
+        } else if (m.id && viewRef.current === null) {
+          // Someone messaged us while the sidebar was closed: show their chat,
+          // without taking keyboard focus.
+          const v: ConvView = { kind: "person", id: m.id };
+          viewRef.current = v;
+          setView(v);
         }
-        const viewing = peopleViewRef.current;
-        setPeople((prev) => receiveDm(prev, m, self, viewing, (id) => game.profileOf(id)));
+        const viewing = viewedPerson(viewRef.current);
+        setThreads((prev) => receiveDm(prev, m, self, viewing, (id) => game.profileOf(id)));
       },
-      onPlayerLeave: (id) => setPeople((prev) => markGone(prev, id)),
+      onPlayerLeave: (id) => setThreads((prev) => markGone(prev, id)),
       onTopicBoardClick: setTopicCard,
       onFeaturedEmbed: setScreenEmbed,
       onChat: (msg) => {
-        setMessages((prev) =>
+        // The history replayed on join is old news, not unread (a little slack for clock skew).
+        const fresh = msg.ts >= mountedAt - 10_000;
+        if (fresh && msg.id !== selfIdRef.current && viewRef.current?.kind !== "room") setRoomUnread((n) => n + 1);
+        setRoom((prev) =>
           [
             ...prev,
             { id: msg.id, name: msg.name, body: msg.body, ts: msg.ts, self: msg.id === selfIdRef.current },
@@ -284,10 +310,19 @@ export function App() {
       game.dispose();
       gameRef.current = null;
     };
-  }, [showNotice, addAiLine, viewPerson]);
+  }, [showNotice, addAiLine, onProfile, openView, myName]);
+
+  const here = new Set(roster.map((p) => p.id));
+  const gone = threads.filter((t) => !here.has(t.id) && t.lines.length > 0).map((t) => ({ id: t.id, name: t.profile.name }));
+  const thread = view?.kind === "person" ? (threads.find((t) => t.id === view.id) ?? null) : null;
+  const aiColor = aiPartner ? roster.find((p) => p.id === aiPartner.id)?.color : undefined;
+  const unreadOf = (id: string) => threads.find((t) => t.id === id)?.unread ?? 0;
+  const anyFailed = thread?.lines.some((l) => l.state === "failed") ?? false;
+
+  const cls = ["app", membersOpen ? "app--members" : "", view ? "app--conv" : ""].filter(Boolean).join(" ");
 
   return (
-    <>
+    <div className={cls}>
       <canvas id="scene" ref={canvasRef} />
       <div ref={screenOverlayRef} className="screenOverlay">
         {screenEmbed && (
@@ -310,67 +345,82 @@ export function App() {
           </button>
         ) : null}
       </div>
-      <Hud
-        status={status}
-        online={online}
-        firstPerson={firstPerson}
-        zoneLabel={broadcasting ? "📢 正在廣播給全場（所有人都聽得到你）" : zone}
-        mediaStatus={mediaStatus}
-        micEnabled={micEnabled}
-        cameraEnabled={cameraEnabled}
-        screenShareEnabled={screenShareEnabled}
-        headphonesMode={headphonesMode}
-        onToggleCam={() => {
-          window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
-        }}
-        onToggleMic={() => gameRef.current?.toggleMic()}
-        onToggleCamera={() => gameRef.current?.toggleCamera()}
-        onToggleScreenShare={() => gameRef.current?.toggleScreenShare()}
-        onToggleHeadphones={() => gameRef.current?.toggleHeadphones()}
-      />
-      <DeviceMenu game={gameRef.current} enabled={mediaStatus === "connected"} />
+      <Hud zoneLabel={broadcasting ? "📢 正在廣播給全場（所有人都聽得到你）" : zone} />
       <SessionPanel session={session} clockOffsetMs={clockOffset} />
       <RoundNotice notice={notice} />
-      <HostConsole game={gameRef.current} session={session} result={hostResult} />
-      <StatusBar
-        game={gameRef.current}
-        aiActive={aiPartner !== null}
-        seated={seated}
-        onAiClick={onAiClick}
-        peopleAvailable={people.length > 0}
-        peopleUnread={totalUnread(people)}
-        onPeopleClick={onPeopleClick}
+      <MemberList
+        open={membersOpen}
+        myName={myName}
+        myStatus={myStatus}
+        others={roster}
+        gone={gone}
+        view={view}
+        roomUnread={roomUnread}
+        aiUnread={aiUnread}
+        unreadOf={unreadOf}
+        onOpen={(v) => openView(v)}
+        onClose={() => setMembersOpen(false)}
       />
-      <PeoplePanel
-        tabs={people}
-        activeId={peopleActive}
-        open={peopleOpen}
-        error={dmError ?? (anyFailed ? "沒送出的訊息：對方可能已離開，或 Go server 還沒重新啟動到最新版" : null)}
+      <Conversation
+        view={view}
+        expanded={expanded}
+        myName={myName}
+        onExpand={setExpanded}
+        onClose={() => setView(null)}
         focusKey={focusKey}
-        shifted={aiOpen && aiPartner !== null}
-        onSelect={selectPerson}
-        onCloseTab={closePerson}
-        onSend={sendDm}
-        onOpenAi={() => setAiOpen(true)}
-        onClose={() => setPeopleOpen(false)}
-      />
-      <AiPartnerPanel
-        partner={aiPartner}
-        lines={aiLines}
-        error={aiError}
-        open={aiOpen}
-        thinking={aiThinking}
-        onSend={(body) => {
+        room={room}
+        onRoomSend={(body) => gameRef.current?.sendChat(body)}
+        thread={thread}
+        dmError={dmError ?? (anyFailed ? "沒送出的訊息：對方可能已離開，或 Go server 還沒重新啟動到最新版" : null)}
+        onDmSend={sendDm}
+        ai={aiPartner ? { ...aiPartner, color: aiColor } : null}
+        aiLines={aiLines}
+        aiError={aiError}
+        aiThinking={aiThinking}
+        aiLevel={aiLevel}
+        onAiLevel={(level) => {
+          setAiLevel(level);
+          saveAiLevel(level);
+          gameRef.current?.setAiLevel(level);
+        }}
+        onAiSend={(body) => {
           setAiError(null);
           setAiThinking(true);
           addAiLine({ fromMe: true, text: body, ts: Date.now() });
           gameRef.current?.sayToAiPartner(body);
         }}
-        onDismiss={() => gameRef.current?.dismissAiPartner()}
-        onClose={() => setAiOpen(false)}
+        onAiDismiss={() => gameRef.current?.dismissAiPartner()}
       />
-      <Chat messages={messages} onSend={(body) => gameRef.current?.sendChat(body)} />
+      <BottomBar
+        game={gameRef.current}
+        name={myName}
+        myStatus={myStatus}
+        onStatus={changeStatus}
+        status={status}
+        online={online}
+        mediaStatus={mediaStatus}
+        micEnabled={micEnabled}
+        cameraEnabled={cameraEnabled}
+        screenShareEnabled={screenShareEnabled}
+        headphonesMode={headphonesMode}
+        firstPerson={firstPerson}
+        onToggleMic={() => gameRef.current?.toggleMic()}
+        onToggleCamera={() => gameRef.current?.toggleCamera()}
+        onToggleScreenShare={() => gameRef.current?.toggleScreenShare()}
+        onToggleHeadphones={() => gameRef.current?.toggleHeadphones()}
+        onToggleView={() => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }))}
+        aiActive={aiPartner !== null}
+        seated={seated}
+        onAiClick={onAiClick}
+        membersOpen={membersOpen}
+        onMembersClick={() => setMembersOpen((o) => !o)}
+        chatOpen={view !== null}
+        chatUnread={roomUnread + aiUnread + totalUnread(threads)}
+        onChatClick={() => (view ? setView(null) : openView(lastView))}
+        session={session}
+        hostResult={hostResult}
+      />
       <TopicLightbox card={topicCard} onClose={() => setTopicCard(null)} />
-    </>
+    </div>
   );
 }

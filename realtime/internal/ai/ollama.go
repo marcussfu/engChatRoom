@@ -29,16 +29,16 @@ type OllamaBrain struct {
 	HTTP *http.Client
 }
 
-func (b *OllamaBrain) Greeting(ctx context.Context, p Persona) (string, error) {
-	return b.chat(ctx, GreetingMessages(p))
+func (b *OllamaBrain) Greeting(ctx context.Context, p Persona, s Setting) (string, error) {
+	return b.chat(ctx, GreetingMessages(p, s))
 }
 
-func (b *OllamaBrain) Reply(ctx context.Context, p Persona, history []Turn) (string, error) {
+func (b *OllamaBrain) Reply(ctx context.Context, p Persona, s Setting, history []Turn) (string, error) {
 	turns := b.HistoryTurns
 	if turns <= 0 {
 		turns = 12
 	}
-	return b.chat(ctx, ReplyMessages(p, history, turns))
+	return b.chat(ctx, ReplyMessages(p, s, history, turns))
 }
 
 type ollamaMessage struct {

@@ -35,12 +35,12 @@ func TestEchoBrain(t *testing.T) {
 	ctx := context.Background()
 	p := Persona{Name: "Emma", Country: "Canada"}
 
-	greet, err := EchoBrain{}.Greeting(ctx, p)
+	greet, err := EchoBrain{}.Greeting(ctx, p, Setting{})
 	if err != nil || !strings.Contains(greet, "Emma") {
 		t.Fatalf("Greeting = %q, %v; want it to introduce Emma", greet, err)
 	}
 
-	reply, err := EchoBrain{}.Reply(ctx, p, []Turn{
+	reply, err := EchoBrain{}.Reply(ctx, p, Setting{}, []Turn{
 		{Speaker: SpeakerPartner, Text: greet},
 		{Speaker: SpeakerUser, Text: "I love hiking"},
 	})

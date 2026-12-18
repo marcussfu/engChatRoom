@@ -12,7 +12,7 @@ import "@babylonjs/core/Culling/ray"; // enables scene.pick for click-to-move
 import { Media, type MediaStatus } from "../media/livekit";
 import { Net, resolveRealtimeUrl, type ConnStatus } from "../net/socket";
 import { fetchLiveKitToken } from "../net/tokenClient";
-import type { AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, PlayerStatus, SessionState, TopicCard } from "../net/types";
+import type { AiLevel, AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, PlayerStatus, SessionState, TopicCard } from "../net/types";
 import { pickPartnerSeat } from "./aiSeat";
 import { buildProfile, type PlayerProfile } from "./profile";
 import { CameraRig } from "./cameraRig";
@@ -109,6 +109,10 @@ export interface GameOptions {
   onDm?: (msg: DmMsg) => void;
   /** A player or AI partner left the room. */
   onPlayerLeave?: (id: string) => void;
+  /** Everyone else in the room (people and AI partners), for the member list.
+   * Fires when someone joins or leaves or their name, status, seat or owner
+   * changes — not on every movement tick. */
+  onRoster?: (others: PlayerProfile[]) => void;
 }
 
 const DEFAULT_STATUS: PlayerStatus = "present";
@@ -144,6 +148,8 @@ export class Game {
   private activityUntil = 0;
   private lastSendAt = 0;
   private lastSentAnim: Anim = "idle";
+  /** What the member list last showed (see emitRoster). */
+  private rosterKey = "";
   private zoneId: string | undefined;
   private seated = false;
   private inBroadcastZone = false;
@@ -231,6 +237,7 @@ export class Game {
         onSnapshot: (m) => {
           this.remotes.applySnapshot(m.players);
           this.opts.onOnlineCount?.(m.players.filter((p) => !p.ai).length);
+          this.emitRoster();
           if (import.meta.env.DEV) {
             console.info(
               "[net] snapshot",
@@ -243,6 +250,7 @@ export class Game {
           this.remotes.remove(id);
           this.opts.onPlayerLeave?.(id);
           this.opts.onOnlineCount?.(this.remotes.humanCount + 1);
+          this.emitRoster();
           if (import.meta.env.DEV) console.info("[net] leave", id);
           this.bump();
         },
@@ -482,7 +490,7 @@ export class Game {
    * at the nearest free seat — see pickPartnerSeat). Returns an error message
    * when there's nowhere for it to sit; the server's answer otherwise arrives
    * via onAiPartner. */
-  summonAiPartner(): string | null {
+  summonAiPartner(level: AiLevel): string | null {
     // The server enforces this too; checking here just answers instantly.
     if (!this.local.seatId) return "先坐到座位上，才能呼叫 AI 夥伴";
     const pick = pickPartnerSeat(this.seats, this.remotes.occupiedSeats(), {
@@ -498,8 +506,13 @@ export class Game {
       x: round(pick.seat.x),
       z: round(pick.seat.z),
       yaw: round(pick.yaw),
+      level,
     });
     return null;
+  }
+
+  setAiLevel(level: AiLevel): void {
+    this.net.sendAi({ t: "ai", action: "level", level });
   }
 
   sayToAiPartner(body: string): void {
@@ -514,6 +527,16 @@ export class Game {
   /** A private message to player `to`; our copy comes back via onDm. */
   sendDm(to: string, body: string): void {
     this.net.sendDm(to, body);
+  }
+
+  /** Tell onRoster about everyone else, if what the member list shows changed. */
+  private emitRoster(): void {
+    if (!this.opts.onRoster) return;
+    const others = this.remotes.all().map((p) => this.profileOf(p.id)).filter((p): p is PlayerProfile => p !== null);
+    const key = others.map((p) => `${p.id}|${p.name}|${p.status}|${p.raisedHand}|${p.place}|${p.ownerName ?? ""}`).join("\n");
+    if (key === this.rosterKey) return;
+    this.rosterKey = key;
+    this.opts.onRoster(others);
   }
 
   /** The current profile of player `id`, or null if they aren't here. */

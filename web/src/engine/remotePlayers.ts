@@ -56,7 +56,7 @@ interface EmoteBurst {
 // billboard would go; a partner never has video.
 const NAME_TAG_W = 1.0;
 const NAME_TAG_H = 0.22;
-const NAME_TAG_Y = AVATAR_HEIGHT + 0.2;
+const NAME_TAG_Y = AVATAR_HEIGHT + 0.32; // above an AI's halo (avatar.ts)
 const BUBBLE_W = 1.8;
 const BUBBLE_H = 0.8;
 const BUBBLE_Y = AVATAR_HEIGHT + 0.85;
@@ -205,6 +205,11 @@ export class RemotePlayers {
     return n;
   }
 
+  /** Everyone else in the room, in the order they first appeared. */
+  all(): PlayerState[] {
+    return [...this.map.values()].map((r) => r.state);
+  }
+
   /** The latest state of another player (or AI partner), if they're here. */
   player(id: string): PlayerState | undefined {
     return this.map.get(id)?.state;
@@ -321,8 +326,9 @@ export class RemotePlayers {
     r.badgeTexture = paintIcon(this.scene, r.badgePlane, icon, 64, 48);
   }
 
-  /** "🤖 Emma" above an AI partner, drawn once when it first appears. */
-  private addNameTag(r: Remote, name: string): void {
+  /** "🤖 Emma" above an AI partner, on a pill of its own colour (M4: each
+   * partner has its own), drawn once when it first appears. */
+  private addNameTag(r: Remote, name: string, color: string): void {
     const plane = makeTextPlane(this.scene, NAME_TAG_W, NAME_TAG_H);
     plane.parent = r.node;
     plane.position.set(0, NAME_TAG_Y, 0);
@@ -330,9 +336,11 @@ export class RemotePlayers {
     const h = Math.round((w * NAME_TAG_H) / NAME_TAG_W);
     r.nameTag = plane;
     r.nameTexture = paintCanvas(this.scene, plane, w, h, (ctx) => {
-      ctx.fillStyle = "rgba(110, 86, 207, 0.85)";
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = color;
       roundRect(ctx, 2, 2, w - 4, h - 4, h / 2 - 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = "#fff";
       ctx.font = `600 ${Math.round(h * 0.55)}px "Segoe UI Emoji", "Segoe UI", sans-serif`;
       ctx.textAlign = "center";
@@ -406,7 +414,7 @@ export class RemotePlayers {
 
       let r = this.map.get(p.id);
       if (!r) {
-        const node = createAvatar(this.scene, p.color, this.shadows);
+        const node = createAvatar(this.scene, p.color, this.shadows, { ai: p.ai });
         node.position.set(p.x, 0, p.z);
         node.rotation.y = p.yaw;
         r = {
@@ -415,7 +423,7 @@ export class RemotePlayers {
         };
         this.map.set(p.id, r);
         this.refreshBadge(r);
-        if (p.ai) this.addNameTag(r, p.name);
+        if (p.ai) this.addNameTag(r, p.name, p.color);
         const pending = this.pendingSpeech.get(p.id);
         if (pending !== undefined) {
           this.pendingSpeech.delete(p.id);

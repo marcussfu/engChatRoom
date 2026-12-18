@@ -30,12 +30,12 @@ type FallbackBrain struct {
 	skipUntil time.Time
 }
 
-func (b *FallbackBrain) Greeting(ctx context.Context, p Persona) (string, error) {
-	return b.try(ctx, func(ctx context.Context, br Brain) (string, error) { return br.Greeting(ctx, p) })
+func (b *FallbackBrain) Greeting(ctx context.Context, p Persona, s Setting) (string, error) {
+	return b.try(ctx, func(ctx context.Context, br Brain) (string, error) { return br.Greeting(ctx, p, s) })
 }
 
-func (b *FallbackBrain) Reply(ctx context.Context, p Persona, history []Turn) (string, error) {
-	return b.try(ctx, func(ctx context.Context, br Brain) (string, error) { return br.Reply(ctx, p, history) })
+func (b *FallbackBrain) Reply(ctx context.Context, p Persona, s Setting, history []Turn) (string, error) {
+	return b.try(ctx, func(ctx context.Context, br Brain) (string, error) { return br.Reply(ctx, p, s, history) })
 }
 
 func (b *FallbackBrain) clock() time.Time {

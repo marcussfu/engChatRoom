@@ -242,7 +242,7 @@ func TestDismissRemovesPartner(t *testing.T) {
 // for a slow real model.
 type gatedBrain struct{ release chan struct{} }
 
-func (g gatedBrain) Greeting(ctx context.Context, p ai.Persona) (string, error) {
+func (g gatedBrain) Greeting(ctx context.Context, p ai.Persona, _ ai.Setting) (string, error) {
 	select {
 	case <-g.release:
 		return "Hi, I'm " + p.Name, nil
@@ -251,7 +251,7 @@ func (g gatedBrain) Greeting(ctx context.Context, p ai.Persona) (string, error) 
 	}
 }
 
-func (g gatedBrain) Reply(ctx context.Context, _ ai.Persona, _ []ai.Turn) (string, error) {
+func (g gatedBrain) Reply(ctx context.Context, _ ai.Persona, _ ai.Setting, _ []ai.Turn) (string, error) {
 	select {
 	case <-g.release:
 		return "gated reply", nil
@@ -328,11 +328,11 @@ func TestDismissWhileThinkingDropsTheLateLine(t *testing.T) {
 // quotaBrain always fails the way a free tier does when it's used up.
 type quotaBrain struct{}
 
-func (quotaBrain) Greeting(context.Context, ai.Persona) (string, error) {
+func (quotaBrain) Greeting(context.Context, ai.Persona, ai.Setting) (string, error) {
 	return "", fmt.Errorf("test: %w", ai.ErrRateLimited)
 }
 
-func (quotaBrain) Reply(context.Context, ai.Persona, []ai.Turn) (string, error) {
+func (quotaBrain) Reply(context.Context, ai.Persona, ai.Setting, []ai.Turn) (string, error) {
 	return "", fmt.Errorf("test: %w", ai.ErrRateLimited)
 }
 

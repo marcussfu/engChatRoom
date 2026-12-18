@@ -58,6 +58,9 @@ type Room struct {
 	// Partner leave timings (leave.go); fields so tests can shorten them.
 	partnerIdle   time.Duration
 	farewellDelay time.Duration
+	// lastTopic is the session topic partners were last told about (topic.go).
+	topicMu   sync.Mutex
+	lastTopic string
 
 	mu       sync.RWMutex
 	clients  map[*Client]struct{}
@@ -139,6 +142,7 @@ func (r *Room) Run(ctx context.Context) {
 // along so clients can correct for clock skew when counting down to RoundEndsAt.
 func (r *Room) broadcastSession(st protocol.SessionState) {
 	r.broadcastCtl(protocol.ServerMsg{T: "session", Session: &st, Now: time.Now().UnixMilli()})
+	r.noteSession(st)
 }
 
 func (r *Room) broadcastSnapshot() {
