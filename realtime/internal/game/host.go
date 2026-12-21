@@ -59,6 +59,9 @@ func (r *Room) handleHost(c *Client, msg protocol.ClientMsg) {
 		c.trySend(protocol.ServerMsg{T: "hostResult", Error: err.Error()})
 		return
 	}
+	if msg.Action == "start" {
+		r.setAIHost(msg.AIHost) // only now: a refused start must not reset a running session's host
+	}
 
 	log.Printf("host %s by %s", msg.Action, c.state.ID)
 	// Answer the host first, then announce the new state to everyone (the host

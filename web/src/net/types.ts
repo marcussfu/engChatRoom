@@ -47,6 +47,9 @@ export interface LeaveMsg {
   id: string;
 }
 
+/** Room chat sender id of the AI host's announcements (realtime game.HostID). */
+export const AI_HOST_ID = "ai-host";
+
 export interface ChatMsg {
   t: "chat";
   id: string;

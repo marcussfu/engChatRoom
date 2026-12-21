@@ -64,6 +64,8 @@ export interface HostStartConfig {
   rounds: number;
   roundSeconds: number;
   topics: string[];
+  /** The AI host announces the opening, each round, a reminder, and the closing. */
+  aiHost: boolean;
 }
 
 export interface GameOptions {

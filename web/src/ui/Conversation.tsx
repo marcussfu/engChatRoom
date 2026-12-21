@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Maximize2, MessageSquare, Minimize2, Send, X } from "lucide-react";
-import type { AiLevel, PlayerStatus } from "../net/types";
+import { AI_HOST_ID, type AiLevel, type PlayerStatus } from "../net/types";
 import { AI_LEVELS, toAiLevel } from "./aiLevel";
 import type { ConvView } from "./convView";
 import { Avatar } from "./MemberList";
@@ -45,6 +45,8 @@ interface Line {
   ts: number;
   note?: string;
   faded?: boolean;
+  /** An AI host announcement (room chat only). */
+  host?: boolean;
 }
 
 interface ConversationProps {
@@ -98,6 +100,7 @@ export function Conversation(props: ConversationProps) {
       mine: m.self,
       text: m.body,
       ts: m.ts,
+      host: m.id === AI_HOST_ID,
     }));
     composer = { placeholder: "對這個房間說些什麼…", send: props.onRoomSend };
   } else if (view.kind === "ai") {
@@ -244,10 +247,10 @@ function Thread({ intro, lines }: { intro: ReactNode; lines: Line[] }) {
         const prev = lines[i - 1];
         const grouped = prev && prev.who === l.who && prev.mine === l.mine && l.ts - prev.ts < 5 * 60_000;
         return (
-          <div key={l.key} className={`conv__msg${l.mine ? " conv__msg--mine" : ""}${l.faded ? " conv__msg--faded" : ""}`}>
+          <div key={l.key} className={`conv__msg${l.mine ? " conv__msg--mine" : ""}${l.faded ? " conv__msg--faded" : ""}${l.host ? " conv__msg--host" : ""}`}>
             {!grouped && (
               <div className="conv__meta">
-                <span className="conv__who">{l.who}</span>
+                <span className="conv__who">{l.host ? `🎙 ${l.who}` : l.who}</span>
                 <span className="conv__time">{timeFmt.format(l.ts)}</span>
               </div>
             )}

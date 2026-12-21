@@ -3,7 +3,7 @@ import { Game } from "./engine/Game";
 import type { PlayerProfile } from "./engine/profile";
 import type { MediaStatus } from "./media/livekit";
 import type { ConnStatus } from "./net/socket";
-import type { AiLevel, PlayerStatus, SessionState, TopicCard } from "./net/types";
+import { AI_HOST_ID, type AiLevel, type PlayerStatus, type SessionState, type TopicCard } from "./net/types";
 import { loadAiLevel, saveAiLevel } from "./ui/aiLevel";
 import { BottomBar } from "./ui/BottomBar";
 import { Conversation, type AiLine, type AiPartnerInfo, type ChatEntry } from "./ui/Conversation";
@@ -21,7 +21,7 @@ import {
   totalUnread,
   type PersonTab,
 } from "./ui/peopleTabs";
-import { RoundNotice, type Notice } from "./ui/RoundNotice";
+import { HostCaption, RoundNotice, type Notice } from "./ui/RoundNotice";
 import { SessionPanel } from "./ui/SessionPanel";
 import { TopicLightbox, toEmbeddableUrl } from "./ui/TopicLightbox";
 
@@ -44,6 +44,8 @@ function zoneLabel(zoneId: string): string {
 const MAX_CHAT_HISTORY = 100;
 const MAX_AI_LINES = 100;
 const NOTICE_MS = 8000;
+/** How long an AI host caption stays up: enough to read it, longer for long lines. */
+const captionMs = (text: string) => Math.min(25_000, Math.max(10_000, text.length * 70));
 // Sidebars start open where there's room for them beside the 3D view.
 const CHAT_OPEN_MIN_WIDTH = 1100;
 const MEMBERS_OPEN_MIN_WIDTH = 1300;
@@ -54,6 +56,7 @@ export function App() {
   const selfIdRef = useRef("");
   const sessionActiveRef = useRef(false);
   const noticeTimerRef = useRef<number | undefined>(undefined);
+  const captionTimerRef = useRef<number | undefined>(undefined);
   const screenOverlayRef = useRef<HTMLDivElement>(null);
 
   const [status, setStatus] = useState<ConnStatus>("connecting");
@@ -71,6 +74,7 @@ export function App() {
   const [session, setSession] = useState<SessionState | null>(null);
   const [clockOffset, setClockOffset] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [caption, setCaption] = useState<string | null>(null);
   const [hostResult, setHostResult] = useState<{ ok: boolean; error?: string } | null>(null);
   const [topicCard, setTopicCard] = useState<TopicCard | null>(null);
   const [screenEmbed, setScreenEmbed] = useState<string | null>(null);
@@ -294,6 +298,11 @@ export function App() {
         // The history replayed on join is old news, not unread (a little slack for clock skew).
         const fresh = msg.ts >= mountedAt - 10_000;
         if (fresh && msg.id !== selfIdRef.current && viewRef.current?.kind !== "room") setRoomUnread((n) => n + 1);
+        if (fresh && msg.id === AI_HOST_ID) {
+          setCaption(msg.body);
+          window.clearTimeout(captionTimerRef.current);
+          captionTimerRef.current = window.setTimeout(() => setCaption(null), captionMs(msg.body));
+        }
         setRoom((prev) =>
           [
             ...prev,
@@ -307,6 +316,7 @@ export function App() {
 
     return () => {
       window.clearTimeout(noticeTimerRef.current);
+      window.clearTimeout(captionTimerRef.current);
       game.dispose();
       gameRef.current = null;
     };
@@ -348,6 +358,7 @@ export function App() {
       <Hud zoneLabel={broadcasting ? "📢 正在廣播給全場（所有人都聽得到你）" : zone} />
       <SessionPanel session={session} clockOffsetMs={clockOffset} />
       <RoundNotice notice={notice} />
+      <HostCaption text={caption} />
       <MemberList
         open={membersOpen}
         myName={myName}

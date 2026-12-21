@@ -58,6 +58,11 @@ func (b *GeminiBrain) Reply(ctx context.Context, p Persona, s Setting, history [
 	return b.generate(ctx, ReplyMessages(p, s, history, turns))
 }
 
+// Complete runs any prompt (the AI Host's lines) — see Writer.
+func (b *GeminiBrain) Complete(ctx context.Context, msgs []Message) (string, error) {
+	return b.generate(ctx, msgs)
+}
+
 type geminiPart struct {
 	Text    string `json:"text"`
 	Thought bool   `json:"thought,omitempty"`

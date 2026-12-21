@@ -41,6 +41,11 @@ func (b *OllamaBrain) Reply(ctx context.Context, p Persona, s Setting, history [
 	return b.chat(ctx, ReplyMessages(p, s, history, turns))
 }
 
+// Complete runs any prompt (the AI Host's lines) — see Writer.
+func (b *OllamaBrain) Complete(ctx context.Context, msgs []Message) (string, error) {
+	return b.chat(ctx, msgs)
+}
+
 type ollamaMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`

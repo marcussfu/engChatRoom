@@ -59,8 +59,10 @@ type Room struct {
 	partnerIdle   time.Duration
 	farewellDelay time.Duration
 	// lastTopic is the session topic partners were last told about (topic.go).
+	// host is what the AI host has announced so far (announce.go); both under topicMu.
 	topicMu   sync.Mutex
 	lastTopic string
+	host      hostTracker
 
 	mu       sync.RWMutex
 	clients  map[*Client]struct{}
@@ -131,9 +133,12 @@ func (r *Room) Run(ctx context.Context) {
 			r.broadcastSnapshot()
 			// The same tick drives the language-exchange session's clock, so a
 			// round boundary reaches clients within one tick of the deadline.
-			if st, changed := r.session.Tick(time.Now()); changed {
+			now := time.Now()
+			st, changed := r.session.Tick(now)
+			if changed {
 				r.broadcastSession(st)
 			}
+			r.hostTick(st, now)
 		}
 	}
 }
@@ -143,6 +148,7 @@ func (r *Room) Run(ctx context.Context) {
 func (r *Room) broadcastSession(st protocol.SessionState) {
 	r.broadcastCtl(protocol.ServerMsg{T: "session", Session: &st, Now: time.Now().UnixMilli()})
 	r.noteSession(st)
+	r.noteHost(st)
 }
 
 func (r *Room) broadcastSnapshot() {

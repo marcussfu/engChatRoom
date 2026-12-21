@@ -676,6 +676,23 @@
 >   **檢查**：typecheck/lint/vitest 59 過。
 >   **下次接續**：(1) 查 Gemini 免費額度；(2) AI Host（§8.1，主持人帶活動、宣布換輪）或規則 NPC（§8.3）；
 >   (3) 成員名單可再加：點自己開個人選單、在名單上直接看到 AI 是誰的、搜尋。
+> - 2026-12-21：查了 Gemini 免費額度（使用者附 AI Studio 截圖）：`gemini-3.5-flash-lite` 上限 RPM 15 / TPM 250K / RPD 500，
+>   過去 28 天最高 3 / 764 / 12，很夠用；最可能撞到的是多個 AI 同時聊天時的 RPM 15，撞到會自動改用 Ollama。
+>   上方「Prepay credits depleted」是另一個付費帳單帳戶的提醒，跟免費專案無關。
+>   **AI 主持人 v1（§8.1）**：主持面板「🎙 AI 主持人」勾選（預設開），開始活動時送 `aiHost: true`。
+>   伺服器 `game/announce.go` 的 `hostTracker`（在 `topicMu` 下）從每次 broadcastSession 的狀態判斷「開場／新一輪／結束」，
+>   `hostTick` 每個 room tick 判斷剩 2 分鐘提醒（每輪 ≥5 分鐘才有、每輪一次）。台詞由 `ai/host.go` 產生：
+>   新介面 `ai.Writer`（`Complete(ctx, []Message)`，Ollama/Gemini/FallbackBrain 都實作，EchoBrain 沒有）、
+>   `HostMessages` 只給事實（輪數、話題、剩幾分鐘）、`HostTemplate` 是保底台詞。大腦失敗或超過 20 秒就說模板。
+>   每句有 seq，寫好時已有更新的宣布（例如主持人連按下一輪）就丟掉舊的。台詞以 `ai-host`／「AI Host」進房間聊天
+>   （有存 DB 就會被重播），前端在聊天欄用金色標出，並在工具列上方顯示字幕（`HostCaption`，10–25 秒依長度）。
+>   換桌提示的說法跟原本的通知一致：「黑椅的人可以移到下一桌，自行決定」。
+>   **實測台詞**：Gemini 每句 <1 秒，短且照指示；Ollama llama3.2:1b 每句 4–7 秒（第一次載入模型 42 秒，會超時改用模板），
+>   比較囉嗦但內容對。prompt 已限制 ≤3 句、<50 字、不自我介紹、不亂講時段（1b 會說 good morning）。
+>   **檢查**：gofmt/vet/go test 全過（新增 ai/host_test、game/announce_test）；web typecheck/lint/vitest 59 過。
+>   **瀏覽器實測 OK、已 commit。**（第一次測到「wrong host key」是金鑰欄空著——換了埠或無痕視窗，localStorage 沒帶過去。）
+>   **下次接續**：(1) （已完成）瀏覽器實測：開始活動（可用 0.5 分鐘短輪看開場／換輪／結束；提醒要用 ≥5 分鐘的輪，或按 +分鐘），
+>   看聊天欄和字幕；記得重啟 `go run`；(2) 之後：AI 主持人 v2（TTS 語音廣播、AI 產生話題）或規則 NPC（§8.3）。
 
 ## Context（為什麼做這個）
 

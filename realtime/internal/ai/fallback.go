@@ -38,6 +38,21 @@ func (b *FallbackBrain) Reply(ctx context.Context, p Persona, s Setting, history
 	return b.try(ctx, func(ctx context.Context, br Brain) (string, error) { return br.Reply(ctx, p, s, history) })
 }
 
+// Complete is Writer.Complete with the same fallback. A side that isn't a
+// Writer counts as a failure, so the other one (or the caller's template)
+// takes over.
+func (b *FallbackBrain) Complete(ctx context.Context, msgs []Message) (string, error) {
+	return b.try(ctx, func(ctx context.Context, br Brain) (string, error) {
+		w, ok := br.(Writer)
+		if !ok {
+			return "", errNotWriter
+		}
+		return w.Complete(ctx, msgs)
+	})
+}
+
+var errNotWriter = errors.New("this brain can't run free-form prompts")
+
 func (b *FallbackBrain) clock() time.Time {
 	if b.now != nil {
 		return b.now()

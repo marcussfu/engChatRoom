@@ -28,6 +28,7 @@ export function HostConsole({ game, session, result }: HostConsoleProps) {
   const [rounds, setRounds] = useState(4);
   const [minutes, setMinutes] = useState(15);
   const [topicsText, setTopicsText] = useState("");
+  const [aiHost, setAiHost] = useState(true);
 
   const running = session?.active === true;
 
@@ -45,7 +46,7 @@ export function HostConsole({ game, session, result }: HostConsoleProps) {
       .split("\n")
       .map((t) => t.trim())
       .filter(Boolean);
-    game?.hostStart(key, { rounds, roundSeconds: Math.round(minutes * 60), topics });
+    game?.hostStart(key, { rounds, roundSeconds: Math.round(minutes * 60), topics, aiHost });
   };
 
   return (
@@ -134,6 +135,10 @@ export function HostConsole({ game, session, result }: HostConsoleProps) {
               }
               onChange={(e) => setTopicsText(e.target.value)}
             />
+          </label>
+          <label className="host__check">
+            <input type="checkbox" checked={aiHost} onChange={(e) => setAiHost(e.target.checked)} />
+            <span>🎙 AI 主持人：用英文宣布開場、每輪話題與換桌、剩 2 分鐘提醒（每輪 5 分鐘以上才有）、結束致謝</span>
           </label>
           <button className="hud__btn" onClick={start}>
             ▶ 開始活動

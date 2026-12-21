@@ -108,6 +108,14 @@ participant (they walk over and click a chair themselves). People in white chair
    most non-YouTube sites refuse to be embedded, in which case only the "🔍 Content" text view is
    available. All four small boards and the big screen **are clickable**, opening an enlarged
    lightbox.
+6. **🎙 AI host** (the "AI 主持人" checkbox in the host panel, on by default): the room itself
+   announces, in English, the opening (number of rounds + the first topic), each new round (the
+   topic + "black chairs may move to the next table"), a reminder 2 minutes before a round ends
+   (only for rounds of 5 minutes or more), and a thank-you at the end. Each line goes into room
+   chat as **AI Host** and shows as a caption above the bottom bar. The lines are written by the
+   same brain as the AI partners (Gemini → Ollama fallback); if the brain fails or takes longer
+   than 20 s, a built-in template is said instead, so the room always hears the announcement.
+   With `AI_BRAIN=echo` it's always the template.
 
 Until there's an account system, being "host" just means "knowing the `HOST_KEY`"; the same
 connection gets locked out after 5 wrong guesses and has to refresh to try again.

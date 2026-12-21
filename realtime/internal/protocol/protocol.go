@@ -71,6 +71,10 @@ type ClientMsg struct {
 	// Index is action "feature"'s argument: 1-3 picks which of
 	// SessionState.Topics to feature on the wall's big board, 0 clears it.
 	Index int `json:"index"`
+	// AIHost is action "start"'s switch for the AI host (docs/PLAN.md §8.1):
+	// it announces the opening, each round, a reminder, and the closing in
+	// room chat, as sender "ai-host".
+	AIHost bool `json:"aiHost"`
 
 	// AI partner ("ai" messages) reuse Action, plus SeatID/X/Z/Yaw for
 	// "summon" (where the partner should sit — the server has no seat map, so
