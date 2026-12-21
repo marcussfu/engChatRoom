@@ -86,6 +86,9 @@ type ClientMsg struct {
 
 	// To is a private message's recipient ("dm"); the text rides Body.
 	To string `json:"to"`
+
+	// The entrance guide ("guide"): Action "rules" asks for the rules card,
+	// "ask" asks a question (in Body). See internal/game/guide.go.
 }
 
 // SessionState is the language-exchange session as every client sees it.
@@ -128,6 +131,14 @@ type TopicCard struct {
 	Article   string   `json:"article,omitempty"`
 	Questions []string `json:"questions,omitempty"`
 	EmbedURL  string   `json:"embedUrl,omitempty"`
+}
+
+// GuideRule is one line of the entrance guide's rules card: Chinese for a
+// beginner who needs it, English alongside (and what the guide's AI knows).
+type GuideRule struct {
+	Icon string `json:"icon"`
+	Zh   string `json:"zh"`
+	En   string `json:"en"`
 }
 
 // PlayerState is one avatar's authoritative state as fanned out to clients.
@@ -177,6 +188,12 @@ type PlayerState struct {
 //
 //	{"t":"dm","id":"ab12","name":"marcus","to":"ef56","body":"hi!","ts":1234567890123}
 //	{"t":"dm","to":"ef56","error":"that person has left"}
+//
+// The entrance guide answers only whoever asked:
+//
+//	{"t":"guide","rules":[{"icon":"🪑","zh":"…","en":"…"},…]}
+//	{"t":"guide","body":"Click a chair to sit down!","ts":1234567890123}
+//	{"t":"guide","error":"the Guide is still answering — wait a moment"}
 type ServerMsg struct {
 	T        string        `json:"t"`
 	ID       string        `json:"id,omitempty"`
@@ -198,4 +215,7 @@ type ServerMsg struct {
 	// omitted when false — clients treat "no ok" as failure and read Error.
 	OK    bool   `json:"ok,omitempty"`
 	Error string `json:"error,omitempty"`
+
+	// Rules is the entrance guide's rules card ("guide" only).
+	Rules []GuideRule `json:"rules,omitempty"`
 }

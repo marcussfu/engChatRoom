@@ -12,12 +12,12 @@ import "@babylonjs/core/Culling/ray"; // enables scene.pick for click-to-move
 import { Media, type MediaStatus } from "../media/livekit";
 import { Net, resolveRealtimeUrl, type ConnStatus } from "../net/socket";
 import { fetchLiveKitToken } from "../net/tokenClient";
-import type { AiLevel, AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, PlayerStatus, SessionState, TopicCard } from "../net/types";
+import type { AiLevel, AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, GuideMsg, PlayerStatus, SessionState, TopicCard } from "../net/types";
 import { pickPartnerSeat } from "./aiSeat";
 import { buildProfile, type PlayerProfile } from "./profile";
 import { CameraRig } from "./cameraRig";
 import { buildEnvironment, ROOM_HALF_Z, type SeatMarker, type ZoneMarker } from "./environment";
-import { GUIDE_MESH, WALK_SURFACE } from "./entrance";
+import { GUIDE_MESH, GUIDE_POS, WALK_SURFACE, type GuideHandle } from "./entrance";
 import { boundsOf, insideAny, walkableRects } from "./layout";
 import { homographyToCssMatrix3d, solveHomography, type Point } from "./homography";
 import { LocalPlayer } from "./localPlayer";
@@ -103,6 +103,8 @@ export interface GameOptions {
   onTopicBoardClick?: (card: TopicCard) => void;
   /** The rules guide at the entrance was clicked (entrance.ts). */
   onGuideClick?: () => void;
+  /** The guide's rules card, an answer to our question, or an error. */
+  onGuide?: (msg: GuideMsg) => void;
   /** Our AI partner arrived, left, or a request about it failed (see AiPartnerMsg). */
   onAiPartner?: (msg: AiPartnerMsg) => void;
   /** Our AI partner said something (also shown as a bubble above it). */
@@ -128,6 +130,11 @@ const DEFAULT_STATUS: PlayerStatus = "present";
  * to the realtime server. Renders on demand — the scene is only drawn while
  * something is moving (local input, camera drag, or a remote still interpolating).
  */
+/** The guide greets you within GUIDE_GREET_NEAR metres and stops past
+ * GUIDE_GREET_FAR (the gap keeps it from flickering at the edge). */
+const GUIDE_GREET_NEAR = 4;
+const GUIDE_GREET_FAR = 5.5;
+
 export class Game {
   private readonly engine: Engine;
   private readonly scene: Scene;
@@ -159,6 +166,8 @@ export class Game {
   private zoneId: string | undefined;
   private seated = false;
   private inBroadcastZone = false;
+  private readonly guide: GuideHandle;
+  private guideGreeting = false;
   private screenOverlay: HTMLElement | null = null;
   private screenEmbedUrl: string | null = null;
   private readonly canvas: HTMLCanvasElement;
@@ -193,6 +202,7 @@ export class Game {
     this.sessionBoards = new SessionBoards(this.scene);
     this.zones = env.zones;
     this.broadcastZone = env.broadcastZone;
+    this.guide = env.guide;
     this.tableCount = env.tables.length;
     // Baking is async (WASM); click-to-move works immediately via the
     // straight-line fallback in moveTo() and switches to real pathing once
@@ -298,6 +308,7 @@ export class Game {
           this.bump();
         },
         onDm: (m) => this.opts.onDm?.(m),
+        onGuide: (m) => this.opts.onGuide?.(m),
       },
       this.wsUrl,
     );
@@ -341,6 +352,14 @@ export class Game {
     if (seated !== this.seated) {
       this.seated = seated;
       this.opts.onSeated?.(seated);
+    }
+    // The guide says hi when we come near, and stops once we've walked on.
+    const guideDist = Math.hypot(this.local.x - GUIDE_POS.x, this.local.z - GUIDE_POS.z);
+    const greet = guideDist < GUIDE_GREET_NEAR || (this.guideGreeting && guideDist < GUIDE_GREET_FAR);
+    if (greet !== this.guideGreeting) {
+      this.guideGreeting = greet;
+      this.guide.showGreeting(greet);
+      this.bump();
     }
     const inBroadcast = this.isInBroadcastZone(this.local.x, this.local.z);
     if (inBroadcast !== this.inBroadcastZone) {
@@ -536,6 +555,17 @@ export class Game {
 
   dismissAiPartner(): void {
     this.net.sendAi({ t: "ai", action: "dismiss" });
+  }
+
+  /** Ask the entrance guide for its rules card; it arrives via onGuide. */
+  guideRules(): void {
+    this.net.sendGuide({ t: "guide", action: "rules" });
+  }
+
+  /** Ask the entrance guide a question; the answer arrives via onGuide. */
+  askGuide(body: string): void {
+    const trimmed = body.trim();
+    if (trimmed) this.net.sendGuide({ t: "guide", action: "ask", body: trimmed });
   }
 
   /** A private message to player `to`; our copy comes back via onDm. */

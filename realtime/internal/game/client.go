@@ -45,6 +45,9 @@ type Client struct {
 	// Wrong host keys this connection has tried. Touched only by this
 	// client's readPump goroutine, so it needs no lock.
 	hostFailures int
+
+	// This visitor's private chat with the entrance guide (guide.go); its own lock.
+	guide guideChat
 }
 
 // trySend queues a message for this client only, dropping it if the queue is
@@ -145,6 +148,8 @@ func (c *Client) readPump(ctx context.Context) {
 			c.room.handleAI(c, msg)
 		case "dm":
 			c.room.handleDM(c, msg)
+		case "guide":
+			c.room.handleGuide(c, msg)
 		default:
 			// ignore unknown message types for forward-compat
 		}

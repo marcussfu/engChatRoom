@@ -3,7 +3,7 @@ import { Game } from "./engine/Game";
 import type { PlayerProfile } from "./engine/profile";
 import type { MediaStatus } from "./media/livekit";
 import type { ConnStatus } from "./net/socket";
-import { AI_HOST_ID, type AiLevel, type PlayerStatus, type SessionState, type TopicCard } from "./net/types";
+import { AI_HOST_ID, type AiLevel, type GuideRule, type PlayerStatus, type SessionState, type TopicCard } from "./net/types";
 import { loadAiLevel, saveAiLevel } from "./ui/aiLevel";
 import { BottomBar } from "./ui/BottomBar";
 import { Conversation, type AiLine, type AiPartnerInfo, type ChatEntry } from "./ui/Conversation";
@@ -24,7 +24,7 @@ import {
 import { HostCaption, RoundNotice, type Notice } from "./ui/RoundNotice";
 import { SessionPanel } from "./ui/SessionPanel";
 import { TopicLightbox, toEmbeddableUrl } from "./ui/TopicLightbox";
-import { GuideCard } from "./ui/GuideCard";
+import { GuideCard, type GuideLine } from "./ui/GuideCard";
 
 function guestName(): string {
   const key = "engchatroom.name";
@@ -79,6 +79,10 @@ export function App() {
   const [hostResult, setHostResult] = useState<{ ok: boolean; error?: string } | null>(null);
   const [topicCard, setTopicCard] = useState<TopicCard | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [guideRules, setGuideRules] = useState<GuideRule[] | null>(null);
+  const [guideLines, setGuideLines] = useState<GuideLine[]>([]);
+  const [guideWaiting, setGuideWaiting] = useState(false);
+  const [guideError, setGuideError] = useState<string | null>(null);
   const [screenEmbed, setScreenEmbed] = useState<string | null>(null);
   const [seated, setSeated] = useState(false);
 
@@ -295,7 +299,28 @@ export function App() {
       },
       onPlayerLeave: (id) => setThreads((prev) => markGone(prev, id)),
       onTopicBoardClick: setTopicCard,
-      onGuideClick: () => setGuideOpen(true),
+      onGuideClick: () => {
+        setGuideOpen(true);
+        game.guideRules(); // small, and always current — no need to cache
+      },
+      onGuide: (m) => {
+        if (m.rules) {
+          setGuideRules(m.rules);
+          return;
+        }
+        if (m.error) {
+          setGuideError(m.error);
+          // "still answering" refused this question while the earlier one is pending.
+          if (!m.error.includes("still answering")) setGuideWaiting(false);
+          return;
+        }
+        if (m.body) {
+          const text = m.body;
+          setGuideWaiting(false);
+          setGuideError(null);
+          setGuideLines((prev) => [...prev, { fromMe: false, text }].slice(-40));
+        }
+      },
       onFeaturedEmbed: setScreenEmbed,
       onChat: (msg) => {
         // The history replayed on join is old news, not unread (a little slack for clock skew).
@@ -435,7 +460,20 @@ export function App() {
         hostResult={hostResult}
       />
       <TopicLightbox card={topicCard} onClose={() => setTopicCard(null)} />
-      <GuideCard open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <GuideCard
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        rules={guideRules}
+        lines={guideLines}
+        waiting={guideWaiting}
+        error={guideError}
+        onAsk={(q) => {
+          setGuideError(null);
+          setGuideWaiting(true);
+          setGuideLines((prev) => [...prev, { fromMe: true, text: q }].slice(-40));
+          gameRef.current?.askGuide(q);
+        }}
+      />
     </div>
   );
 }

@@ -11,7 +11,7 @@ import {
   type Scene,
 } from "@babylonjs/core";
 import { BrickProceduralTexture } from "@babylonjs/procedural-textures";
-import { buildEntrance, ENTRANCE_OBSTACLES } from "./entrance";
+import { buildEntrance, ENTRANCE_OBSTACLES, type GuideHandle } from "./entrance";
 import { DOOR_H, DOOR_HALF_W, ROOM_HALF_X, ROOM_HALF_Z, WALL_T } from "./layout";
 
 // The room's size (and the door, walkway and spawn outside it) live in
@@ -64,6 +64,8 @@ export interface Environment {
   broadcastZone: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** Other things you can't walk through (outside: the guide, board stands). */
   obstacles: { x: number; z: number; radius: number }[];
+  /** The rules guide at the entrance (entrance.ts). */
+  guide: GuideHandle;
 }
 
 /** Zone radius in metres — bigger than a table's seats, smaller than half the
@@ -179,7 +181,7 @@ export function buildEnvironment(scene: Scene): Environment {
   mkWall("wallE", wallT, sideLen, ROOM_HALF_X, DOOR_HALF_W + sideLen / 2);
   mkWall("wallE", wallT, DOOR_HALF_W * 2, ROOM_HALF_X, 0, wallH - DOOR_H, DOOR_H + (wallH - DOOR_H) / 2);
 
-  buildEntrance(scene, shadows);
+  const guide = buildEntrance(scene, shadows);
 
   // Numbered tables: 4 rows x 4 columns
   // tableTopMat is the cylinder's own colour; tableMat stays dark separately
@@ -307,7 +309,7 @@ export function buildEnvironment(scene: Scene): Environment {
   );
   broadcastDecal.isPickable = false;
 
-  return { shadows, tables, seats, zones, sofas, broadcastZone: BROADCAST_ZONE, obstacles: ENTRANCE_OBSTACLES };
+  return { shadows, tables, seats, zones, sofas, broadcastZone: BROADCAST_ZONE, obstacles: ENTRANCE_OBSTACLES, guide };
 }
 
 /** A simple placeholder chair: a seat pad plus a backrest (rather than a

@@ -14,6 +14,7 @@ export interface NetHandlers {
   onAiPartner?: (msg: Extract<ServerMsg, { t: "aiPartner" }>) => void;
   onAiSay?: (msg: Extract<ServerMsg, { t: "aiSay" }>) => void;
   onDm?: (msg: Extract<ServerMsg, { t: "dm" }>) => void;
+  onGuide?: (msg: Extract<ServerMsg, { t: "guide" }>) => void;
 }
 
 const DEFAULT_URL = "ws://localhost:8787/ws";
@@ -99,6 +100,9 @@ export class Net {
         case "dm":
           this.h.onDm?.(msg);
           break;
+        case "guide":
+          this.h.onGuide?.(msg);
+          break;
       }
     };
 
@@ -138,6 +142,10 @@ export class Net {
     const trimmed = body.trim();
     if (!trimmed) return;
     this.send({ t: "dm", to, body: trimmed });
+  }
+
+  sendGuide(msg: Extract<ClientMsg, { t: "guide" }>): void {
+    this.send(msg);
   }
 
   private send(msg: ClientMsg): void {

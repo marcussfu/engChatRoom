@@ -1,27 +1,34 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { GuideRule } from "../net/types";
 
-/** One rule: Chinese for a beginner who needs it, English alongside. */
-interface Rule {
-  icon: string;
-  zh: string;
-  en: string;
+export interface GuideLine {
+  fromMe: boolean;
+  text: string;
 }
 
-// What the guide at the entrance explains (docs/PLAN.md §8.3). Fixed text for
-// now; letting the guide answer questions with the AI is the next step.
-export const GUIDE_RULES: Rule[] = [
-  { icon: "🚶", zh: "用 WASD／方向鍵走路，或點地板走過去；按 V 切換第一人稱。", en: "Walk with WASD / arrow keys, or click the floor. Press V for first person." },
-  { icon: "🪑", zh: "進門後點一張椅子坐下。同一桌的人聲音最清楚，離越遠越小聲。", en: "Go inside and click a chair to sit. You hear your table best; farther away is quieter." },
-  { icon: "🗣️", zh: "這裡只講英文。說錯沒關係、慢慢說，也幫別人一起練習。", en: "English only, please. Mistakes are fine — take your time and help others practice too." },
-  { icon: "🎓", zh: "活動分好幾輪，每輪有一個話題（看西牆的黑板和上方的計時）。", en: "Events run in rounds; each round has a topic (see the boards on the west wall)." },
-  { icon: "🔄", zh: "換輪時，坐黑椅的人可以移到下一桌認識新夥伴（自行決定）；白椅不用動。", en: "When a round changes, people in black chairs may move to the next table. White chairs stay." },
-  { icon: "🤖", zh: "沒人可以聊？坐下後按工具列的 🤖 呼叫 AI 對話夥伴，可以選程度。", en: "No one to talk to? Sit down and press 🤖 to call an AI partner at your level." },
-  { icon: "✋", zh: "想發言可以舉手；😊 送表情；💬 房間聊天和私訊在右側欄。", en: "Raise your hand to speak; 😊 for emotes; 💬 room chat and private messages on the right." },
-  { icon: "📢", zh: "站進紫色的廣播區，全場都聽得到你（主持人宣布事情用）。", en: "Stand in the purple broadcast area and everyone hears you (for announcements)." },
-];
+interface GuideCardProps {
+  open: boolean;
+  onClose: () => void;
+  /** The rules card from the server (realtime game.GuideRules); null until it arrives. */
+  rules: GuideRule[] | null;
+  /** This visit's questions and the guide's answers, oldest first. */
+  lines: GuideLine[];
+  waiting: boolean;
+  error: string | null;
+  onAsk: (question: string) => void;
+}
 
-/** The rules card the entrance guide shows when clicked. */
-export function GuideCard({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Example questions a newcomer can click instead of typing. */
+const SUGGESTIONS = ["How do I join a conversation?", "What are the black chairs for?", "黑椅和白椅差在哪？"];
+
+/** What the entrance guide shows when clicked (docs/PLAN.md §8.3): the rules
+ * card, and below it a small chat where the guide answers questions — from
+ * those rules only (the server holds both, so they always agree). */
+export function GuideCard({ open, onClose, rules, lines, waiting, error, onAsk }: GuideCardProps) {
+  const [draft, setDraft] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -31,25 +38,82 @@ export function GuideCard({ open, onClose }: { open: boolean; onClose: () => voi
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [lines.length, waiting]);
+
   if (!open) return null;
+
+  const ask = (q: string) => {
+    const body = q.trim();
+    if (!body || waiting) return;
+    onAsk(body);
+    setDraft("");
+    inputRef.current?.focus();
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    ask(draft);
+  };
+
   return (
     <div className="lightbox" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="lightbox__card" onClick={(e) => e.stopPropagation()}>
+      <div className="lightbox__card guide__card" onClick={(e) => e.stopPropagation()}>
         <button className="lightbox__close" onClick={onClose} aria-label="關閉">
           ✕
         </button>
         <h2 className="lightbox__title">ℹ️ 歡迎來到英語咖啡廳 · Welcome!</h2>
-        <ul className="guide__rules">
-          {GUIDE_RULES.map((r) => (
-            <li key={r.icon}>
-              <span className="guide__icon">{r.icon}</span>
-              <span>
-                <span className="guide__zh">{r.zh}</span>
-                <span className="guide__en">{r.en}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
+        {rules ? (
+          <ul className="guide__rules">
+            {rules.map((r) => (
+              <li key={r.en}>
+                <span className="guide__icon">{r.icon}</span>
+                <span>
+                  <span className="guide__zh">{r.zh}</span>
+                  <span className="guide__en">{r.en}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="guide__loading">規則載入中…（連上伺服器後就會出現）</p>
+        )}
+
+        <div className="guide__chat">
+          <div className="guide__chatTitle">還有問題？問 Guide · Ask the Guide</div>
+          <div className="guide__lines" ref={listRef}>
+            {lines.length === 0 && !waiting && (
+              <div className="guide__suggest">
+                {SUGGESTIONS.map((s) => (
+                  <button key={s} className="guide__chip" onClick={() => ask(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+            {lines.map((l, i) => (
+              <div key={i} className={`guide__line${l.fromMe ? " guide__line--me" : ""}`}>
+                {l.text}
+              </div>
+            ))}
+            {waiting && <div className="guide__line guide__line--waiting">Guide 正在想…</div>}
+          </div>
+          {error && <div className="guide__error">⚠ {error}</div>}
+          <form className="guide__form" onSubmit={submit}>
+            <input
+              ref={inputRef}
+              value={draft}
+              maxLength={300}
+              placeholder="用英文或中文問，例如 How do I call an AI partner?"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button className="hud__btn" type="submit" disabled={waiting || !draft.trim()}>
+              問
+            </button>
+          </form>
+        </div>
+
         <button className="hud__btn guide__go" onClick={onClose}>
           知道了，進去找位子 →
         </button>

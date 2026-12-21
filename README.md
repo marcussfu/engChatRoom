@@ -224,9 +224,15 @@ or reconnect clears them, and once the other person leaves their chat is read-on
 
 Everyone arrives **outside** the cafe, at the far end of a wooden walkway leading to a door in the
 east wall. Floor signs on the walkway say how to move and where to sit, and two standing boards
-welcome you. The **Guide** (orange, with a blue cap) stands by the door — click it for a rules card
-(moving, sitting, English only, rounds and black-chair rotation, AI partner, raising hands, the
-broadcast zone), in Chinese and English. The walkable area (room + doorway + walkway) is defined
+welcome you. The **Guide** (orange, with a blue cap) stands by the door and says hi when you walk
+up. Click it for a rules card (moving, sitting, English only, rounds and black-chair rotation, AI
+partner, raising hands, the broadcast zone, mic/camera), in Chinese and English, and a box to
+**ask it questions** in English or Chinese. It answers from those rules only (they live on the
+server, `realtime/internal/game/guide.go`, so the card and the answers always agree), says it's not
+sure about anything they don't cover, and remembers your last few questions. One question every
+2 s per person; the walk-up greeting is fixed text (no model call). Needs an LLM brain (Gemini or
+Ollama) — with `AI_BRAIN=echo` only the card works. The small local model (llama3.2:1b) can't
+answer well in Chinese; Gemini can. The walkable area (room + doorway + walkway) is defined
 once in `web/src/engine/layout.ts`; the server's spawn point mirrors it.
 
 ### Sofas / broadcast zone

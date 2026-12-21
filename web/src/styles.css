@@ -1159,3 +1159,83 @@ body,
   display: block;
   margin-left: auto;
 }
+
+.guide__card {
+  width: min(600px, 100%);
+  max-height: 88vh;
+}
+.guide__loading {
+  opacity: 0.7;
+}
+.guide__chat {
+  border-top: 1px solid rgba(200, 169, 106, 0.4);
+  padding-top: 12px;
+  margin-bottom: 14px;
+}
+.guide__chatTitle {
+  font-weight: 700;
+  color: #ffd76a;
+  margin-bottom: 8px;
+}
+.guide__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+.guide__line {
+  align-self: flex-start;
+  max-width: 85%;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.guide__line--me {
+  align-self: flex-end;
+  background: rgba(37, 84, 160, 0.75);
+}
+.guide__line--waiting {
+  opacity: 0.65;
+  font-style: italic;
+}
+.guide__suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.guide__chip {
+  font: inherit;
+  font-size: 13px;
+  color: #f5ead6;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(200, 169, 106, 0.55);
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.guide__chip:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.guide__error {
+  color: #ff9b8f;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.guide__form {
+  display: flex;
+  gap: 6px;
+}
+.guide__form input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  padding: 7px 10px;
+}

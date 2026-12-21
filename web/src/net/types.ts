@@ -153,7 +153,24 @@ export interface DmMsg {
   error?: string;
 }
 
+/** One line of the entrance guide's rules card (protocol.GuideRule). */
+export interface GuideRule {
+  icon: string;
+  zh: string;
+  en: string;
+}
+
+/** The entrance guide's private reply: the rules card, an answer, or an error. */
+export interface GuideMsg {
+  t: "guide";
+  rules?: GuideRule[];
+  body?: string;
+  ts?: number;
+  error?: string;
+}
+
 export type ServerMsg =
+  | GuideMsg
   | WelcomeMsg
   | DmMsg
   | SnapshotMsg
@@ -226,4 +243,6 @@ export interface SendDmMsg {
   body: string;
 }
 
-export type ClientMsg = JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg | AiMsg | SendDmMsg;
+export type SendGuideMsg = { t: "guide"; action: "rules" } | { t: "guide"; action: "ask"; body: string };
+
+export type ClientMsg = JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg | AiMsg | SendDmMsg | SendGuideMsg;

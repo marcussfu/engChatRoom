@@ -36,14 +36,23 @@ export const ENTRANCE_OBSTACLES = [
   { x: ROOM_HALF_X + 4, z: 2.45, radius: 0.5 },
 ];
 
-export function buildEntrance(scene: Scene, shadows: ShadowGenerator): void {
+/** What Game can do with the guide once it's built. */
+export interface GuideHandle {
+  /** Show or hide the guide's "hi, click me" bubble (when someone comes near). */
+  showGreeting(on: boolean): void;
+}
+
+/** The guide's walk-up line: fixed, so greeting costs no model call. */
+export const GUIDE_GREETING = "Hi, welcome! 👋 I'm the Guide. Click me to see the rules or ask me anything about the cafe.";
+
+export function buildEntrance(scene: Scene, shadows: ShadowGenerator): GuideHandle {
   buildGround(scene);
   buildWalkway(scene);
   buildDoor(scene, shadows);
   buildFloorSigns(scene);
   buildBoards(scene, shadows);
   buildTrees(scene, shadows);
-  buildGuide(scene, shadows);
+  return buildGuide(scene, shadows);
 }
 
 /** Grass around the building — scenery only, not pickable, so a click on it
@@ -255,7 +264,7 @@ function buildTrees(scene: Scene, shadows: ShadowGenerator): void {
 
 /** The rules guide: an avatar with a cap and a name tag, standing by the
  * door, facing arrivals. Every mesh is named GUIDE_MESH so it clicks as one. */
-function buildGuide(scene: Scene, shadows: ShadowGenerator): void {
+function buildGuide(scene: Scene, shadows: ShadowGenerator): GuideHandle {
   const root = createAvatar(scene, "#f2a93b", shadows);
   root.position.set(GUIDE_POS.x, 0, GUIDE_POS.z);
   root.rotation.y = Math.PI / 2 - 0.35; // facing east, turned a little toward the walkway's middle
@@ -300,6 +309,54 @@ function buildGuide(scene: Scene, shadows: ShadowGenerator): void {
   tag.position.y = AVATAR_HEIGHT + 0.35;
   tag.parent = root;
 
+  const bubble = speechBubble(scene, GUIDE_GREETING);
+  bubble.parent = root;
+  bubble.position.y = AVATAR_HEIGHT + 0.95;
+  bubble.setEnabled(false);
+
   for (const m of root.getChildMeshes()) m.name = GUIDE_MESH;
   tag.isPickable = true;
+  return { showGreeting: (on) => bubble.setEnabled(on) };
+}
+
+/** A white rounded speech bubble that always faces the camera. */
+function speechBubble(scene: Scene, text: string): Mesh {
+  const w = 2.2;
+  const h = 0.7;
+  const texW = 704;
+  const texH = Math.round((texW * h) / w);
+  const tex = new DynamicTexture("guideBubble", { width: texW, height: texH }, scene, false);
+  tex.hasAlpha = true;
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, texW, texH);
+  const tail = 22;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+  ctx.beginPath();
+  ctx.roundRect(4, 4, texW - 8, texH - 8 - tail, 26);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(texW / 2 - 18, texH - 4 - tail);
+  ctx.lineTo(texW / 2, texH - 4);
+  ctx.lineTo(texW / 2 + 18, texH - 4 - tail);
+  ctx.fill();
+  ctx.fillStyle = "#1d2433";
+  ctx.font = `500 30px "Segoe UI Emoji", "Segoe UI", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  // Two lines, split at the sentence nearest the middle.
+  const cut = text.indexOf(". ", Math.floor(text.length / 3));
+  const lines = cut > 0 ? [text.slice(0, cut + 1), text.slice(cut + 2)] : [text];
+  const boxH = texH - 8 - tail;
+  lines.forEach((l, i) => ctx.fillText(l, texW / 2, 4 + (boxH * (i + 1)) / (lines.length + 1), texW - 40));
+  tex.update();
+  const mat = new StandardMaterial("guideBubble", scene);
+  mat.disableLighting = true;
+  mat.emissiveTexture = tex;
+  mat.opacityTexture = tex;
+  mat.backFaceCulling = false;
+  const plane = MeshBuilder.CreatePlane("guideBubble", { width: w, height: h }, scene);
+  plane.material = mat;
+  plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+  plane.isPickable = false;
+  return plane;
 }
