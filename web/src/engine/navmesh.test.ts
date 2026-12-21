@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { boundsOf, DOOR_HALF_W, insideAny, ROOM_HALF_X, SPAWN, walkableRects } from "./layout";
 import { buildFloorGeometry, buildNavMesh } from "./navmesh";
 
 // Mirrors the Cafe's actual layout (environment.ts) as plain literals rather
@@ -71,6 +72,27 @@ describe("buildNavMesh (real recast-navigation bake)", () => {
     const path = nav?.findPath({ x: -3, z: -6 }, { x: 1, z: -6 });
     expect(path).not.toBeNull();
     expect(path?.length).toBeGreaterThan(2);
+    nav?.dispose();
+  });
+
+  it("routes from the entrance walkway through the door into the cafe", async () => {
+    const floor = walkableRects(0.2);
+    const nav = await buildNavMesh(boundsOf(floor), tables, (x, z) => insideAny(floor, x, z));
+    expect(nav).not.toBeNull();
+    const path = nav?.findPath(SPAWN, { x: 10, z: 8 });
+    expect(path).not.toBeNull();
+    const last = path![path!.length - 1];
+    expect(Math.hypot(last.x - 10, last.z - 8)).toBeLessThan(0.5);
+    // Every corner of the route is on the floor, and it crosses the wall
+    // line inside the door opening.
+    for (const p of path!) expect(insideAny(floor, p.x, p.z)).toBe(true);
+    for (let i = 1; i < path!.length; i++) {
+      const [a, b] = [path![i - 1], path![i]];
+      if ((a.x - ROOM_HALF_X) * (b.x - ROOM_HALF_X) < 0) {
+        const t = (ROOM_HALF_X - a.x) / (b.x - a.x);
+        expect(Math.abs(a.z + t * (b.z - a.z))).toBeLessThan(DOOR_HALF_W);
+      }
+    }
     nav?.dispose();
   });
 });

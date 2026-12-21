@@ -24,6 +24,7 @@ import {
 import { HostCaption, RoundNotice, type Notice } from "./ui/RoundNotice";
 import { SessionPanel } from "./ui/SessionPanel";
 import { TopicLightbox, toEmbeddableUrl } from "./ui/TopicLightbox";
+import { GuideCard } from "./ui/GuideCard";
 
 function guestName(): string {
   const key = "engchatroom.name";
@@ -77,6 +78,7 @@ export function App() {
   const [caption, setCaption] = useState<string | null>(null);
   const [hostResult, setHostResult] = useState<{ ok: boolean; error?: string } | null>(null);
   const [topicCard, setTopicCard] = useState<TopicCard | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [screenEmbed, setScreenEmbed] = useState<string | null>(null);
   const [seated, setSeated] = useState(false);
 
@@ -293,6 +295,7 @@ export function App() {
       },
       onPlayerLeave: (id) => setThreads((prev) => markGone(prev, id)),
       onTopicBoardClick: setTopicCard,
+      onGuideClick: () => setGuideOpen(true),
       onFeaturedEmbed: setScreenEmbed,
       onChat: (msg) => {
         // The history replayed on join is old news, not unread (a little slack for clock skew).
@@ -432,6 +435,7 @@ export function App() {
         hostResult={hostResult}
       />
       <TopicLightbox card={topicCard} onClose={() => setTopicCard(null)} />
+      <GuideCard open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

@@ -7,15 +7,16 @@ import {
   ShadowGenerator,
   StandardMaterial,
   Vector3,
+  Vector4,
   type Scene,
 } from "@babylonjs/core";
 import { BrickProceduralTexture } from "@babylonjs/procedural-textures";
+import { buildEntrance, ENTRANCE_OBSTACLES } from "./entrance";
+import { DOOR_H, DOOR_HALF_W, ROOM_HALF_X, ROOM_HALF_Z, WALL_T } from "./layout";
 
-/** Inner walkable rectangle of the Cafe, in world units (centred on origin).
- * The server's spawn point mirrors ROOM_HALF_Z - 2 (realtime/internal/game/client.go
- * spawnZ) — change both together. */
-export const ROOM_HALF_X = 14;
-export const ROOM_HALF_Z = 10;
+// The room's size (and the door, walkway and spawn outside it) live in
+// layout.ts; re-exported here for the modules that always imported them from here.
+export { ROOM_HALF_X, ROOM_HALF_Z };
 
 export interface TableMarker {
   n: number;
@@ -61,6 +62,8 @@ export interface Environment {
    * axis-aligned rectangle; anyone standing inside is heard at full volume by
    * the whole room regardless of distance — see Media.updateProximity. */
   broadcastZone: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Other things you can't walk through (outside: the guide, board stands). */
+  obstacles: { x: number; z: number; radius: number }[];
 }
 
 /** Zone radius in metres — bigger than a table's seats, smaller than half the
@@ -131,7 +134,8 @@ export function buildEnvironment(scene: Scene): Environment {
   floorMat.specularColor = new Color3(0.05, 0.05, 0.05);
   const floor = MeshBuilder.CreateGround(
     "floor",
-    { width: ROOM_HALF_X * 2 + 4, height: ROOM_HALF_Z * 2 + 4 },
+    // Just to the walls' outer faces: outside is grass and the walkway (entrance.ts).
+    { width: ROOM_HALF_X * 2 + WALL_T * 2, height: ROOM_HALF_Z * 2 + WALL_T * 2 },
     scene,
   );
   floor.material = floorMat;
@@ -150,20 +154,32 @@ export function buildEnvironment(scene: Scene): Environment {
   wallMat.diffuseTexture = brickTexture;
   wallMat.specularColor = new Color3(0.05, 0.05, 0.05);
   const wallH = 6; // tall enough to mount a big screen on wallN later
-  const wallT = 0.3;
-  const mkWall = (name: string, w: number, d: number, x: number, z: number) => {
-    const m = MeshBuilder.CreateBox(name, { width: w, height: wallH, depth: d }, scene);
+  const wallT = WALL_T;
+  const spanX = ROOM_HALF_X * 2 + wallT;
+  const spanZ = ROOM_HALF_Z * 2 + wallT;
+  // A wall piece. Its texture is cropped to the piece's share of a full
+  // east/west wall (uFrac × vFrac), so bricks keep one size on every piece.
+  const mkWall = (name: string, w: number, d: number, x: number, z: number, h = wallH, y = h / 2) => {
+    const uFrac = Math.max(w, d) / spanZ;
+    const vFrac = h / wallH;
+    const faceUV = Array.from({ length: 6 }, () => new Vector4(0, 0, uFrac, vFrac));
+    const m = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d, faceUV }, scene);
     m.material = wallMat;
-    m.position.set(x, wallH / 2, z);
+    m.position.set(x, y, z);
     m.receiveShadows = true;
     return m;
   };
-  const spanX = ROOM_HALF_X * 2 + wallT;
-  const spanZ = ROOM_HALF_Z * 2 + wallT;
   mkWall("wallN", spanX, wallT, 0, -ROOM_HALF_Z);
   mkWall("wallS", spanX, wallT, 0, ROOM_HALF_Z);
   mkWall("wallW", wallT, spanZ, -ROOM_HALF_X, 0);
-  mkWall("wallE", wallT, spanZ, ROOM_HALF_X, 0);
+  // The east wall has the front door (layout.ts): two pieces beside it and
+  // one above it.
+  const sideLen = spanZ / 2 - DOOR_HALF_W;
+  mkWall("wallE", wallT, sideLen, ROOM_HALF_X, -(DOOR_HALF_W + sideLen / 2));
+  mkWall("wallE", wallT, sideLen, ROOM_HALF_X, DOOR_HALF_W + sideLen / 2);
+  mkWall("wallE", wallT, DOOR_HALF_W * 2, ROOM_HALF_X, 0, wallH - DOOR_H, DOOR_H + (wallH - DOOR_H) / 2);
+
+  buildEntrance(scene, shadows);
 
   // Numbered tables: 4 rows x 4 columns
   // tableTopMat is the cylinder's own colour; tableMat stays dark separately
@@ -291,7 +307,7 @@ export function buildEnvironment(scene: Scene): Environment {
   );
   broadcastDecal.isPickable = false;
 
-  return { shadows, tables, seats, zones, sofas, broadcastZone: BROADCAST_ZONE };
+  return { shadows, tables, seats, zones, sofas, broadcastZone: BROADCAST_ZONE, obstacles: ENTRANCE_OBSTACLES };
 }
 
 /** A simple placeholder chair: a seat pad plus a backrest (rather than a

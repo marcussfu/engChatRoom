@@ -50,12 +50,16 @@ export interface Obstacle {
 /**
  * Builds a flat (y=0) floor mesh over `bounds` as a regular grid, omitting
  * any cell whose centre falls inside an obstacle's circle -- punching an
- * actual hole in the geometry. Exported for unit testing; `buildNavMesh`
- * feeds its output straight to Recast.
+ * actual hole in the geometry. `inside`, if given, also drops cells whose
+ * centre isn't on the floor — for a floor that isn't one rectangle (the room
+ * plus its doorway and the walkway outside; `bounds` is then their bounding
+ * box). Exported for unit testing; `buildNavMesh` feeds its output straight
+ * to Recast.
  */
 export function buildFloorGeometry(
   bounds: FloorBounds,
   obstacles: Obstacle[],
+  inside?: (x: number, z: number) => boolean,
 ): { positions: number[]; indices: number[] } {
   const cols = Math.max(1, Math.ceil((bounds.maxX - bounds.minX) / CELL_SIZE));
   const rows = Math.max(1, Math.ceil((bounds.maxZ - bounds.minZ) / CELL_SIZE));
@@ -82,7 +86,7 @@ export function buildFloorGeometry(
     for (let c = 0; c < cols; c++) {
       const cx = bounds.minX + (c + 0.5) * stepX;
       const cz = bounds.minZ + (r + 0.5) * stepZ;
-      if (blocked(cx, cz)) continue;
+      if (blocked(cx, cz) || (inside && !inside(cx, cz))) continue;
 
       const a = vertexIndex(c, r);
       const b = vertexIndex(c + 1, r);
@@ -112,11 +116,15 @@ let initPromise: Promise<void> | null = null;
 /** Bakes a navmesh from the room's floor bounds and obstacle list. Call once
  * per scene and await before use; the synchronous click-to-move path still
  * falls back to a direct walk if this hasn't resolved yet (see LocalPlayer). */
-export async function buildNavMesh(bounds: FloorBounds, obstacles: Obstacle[]): Promise<NavMesh2D | null> {
+export async function buildNavMesh(
+  bounds: FloorBounds,
+  obstacles: Obstacle[],
+  inside?: (x: number, z: number) => boolean,
+): Promise<NavMesh2D | null> {
   initPromise ??= init();
   await initPromise;
 
-  const { positions, indices } = buildFloorGeometry(bounds, obstacles);
+  const { positions, indices } = buildFloorGeometry(bounds, obstacles, inside);
   const { success, navMesh } = generateSoloNavMesh(positions, indices, {
     cs: RECAST_CS,
     ch: RECAST_CH,

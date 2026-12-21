@@ -1,13 +1,16 @@
 import { Vector3, type Scene, type ShadowGenerator } from "@babylonjs/core";
 import type { Anim } from "../net/types";
 import { AVATAR_RADIUS, EYE_HEIGHT, createAvatar, setAvatarColor } from "./avatar";
-import { ROOM_HALF_X, ROOM_HALF_Z, type SeatMarker, type TableMarker } from "./environment";
-import { clamp, shortestAngle } from "./mathUtils";
+import type { SeatMarker, TableMarker } from "./environment";
+import { clampToRects, SPAWN, walkableRects } from "./layout";
+import { shortestAngle } from "./mathUtils";
 
 const SPEED = 3.4; // m/s
 const TURN_RATE = 12; // rad/s (yaw lerp toward heading)
 const ARRIVE_EPS = 0.12;
 const MOVE_EPS = 0.0004;
+/** Where the avatar's centre may go: the open floor minus its radius and a margin. */
+const WALKABLE = walkableRects(AVATAR_RADIUS + 0.15);
 
 const FORWARD_KEYS = new Set(["KeyW", "ArrowUp"]);
 const BACK_KEYS = new Set(["KeyS", "ArrowDown"]);
@@ -36,8 +39,8 @@ export class LocalPlayer {
     shadows?: ShadowGenerator,
   ) {
     this.root = createAvatar(scene, color, shadows);
-    this.root.position.set(ROOM_HALF_X - 2, 0, 0);
-    this.yaw = -Math.PI / 2; // face west, into the room from the east wall
+    this.root.position.set(SPAWN.x, 0, SPAWN.z);
+    this.yaw = -Math.PI / 2; // face west: down the walkway, toward the door
     this.root.rotation.y = this.yaw;
   }
 
@@ -198,11 +201,10 @@ export class LocalPlayer {
   }
 
   private resolveCollisions(pos: Vector3, exemptTable?: number): void {
-    // Room bounds
-    const bx = ROOM_HALF_X - AVATAR_RADIUS - 0.15;
-    const bz = ROOM_HALF_Z - AVATAR_RADIUS - 0.15;
-    pos.x = clamp(pos.x, -bx, bx);
-    pos.z = clamp(pos.z, -bz, bz);
+    // Walls: the room, the doorway, the walkway outside (layout.ts)
+    const p = clampToRects(WALKABLE, pos.x, pos.z);
+    pos.x = p.x;
+    pos.z = p.z;
 
     // Table keep-out (push radially out) — skipped for the table we're
     // walking onto a seat at, since the seat sits inside its keep-out radius.

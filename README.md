@@ -220,6 +220,15 @@ When someone messages you while the right sidebar is closed, it opens on their c
 (without stealing focus from whatever you're typing). Private messages **aren't saved**: a refresh
 or reconnect clears them, and once the other person leaves their chat is read-only.
 
+### Entrance / rules guide
+
+Everyone arrives **outside** the cafe, at the far end of a wooden walkway leading to a door in the
+east wall. Floor signs on the walkway say how to move and where to sit, and two standing boards
+welcome you. The **Guide** (orange, with a blue cap) stands by the door — click it for a rules card
+(moving, sitting, English only, rounds and black-chair rotation, AI partner, raising hands, the
+broadcast zone), in Chinese and English. The walkable area (room + doorway + walkway) is defined
+once in `web/src/engine/layout.ts`; the server's spawn point mirrors it.
+
 ### Sofas / broadcast zone
 
 - There are a few 3-seat sofas along the west wall (the board wall); click to sit down the same way

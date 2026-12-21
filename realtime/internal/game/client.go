@@ -16,17 +16,18 @@ const (
 	sendQueue      = 16      // dropped-frame tolerant: snapshots are idempotent
 	writeTimeout   = 5 * time.Second
 
-	// spawnX/spawnZ mirror the web client's spawn (web/src/engine/localPlayer.ts:
-	// x = ROOM_HALF_X - 2, z = 0 — by the east wall). The client also sends its
+	// spawnX/spawnZ mirror the web client's spawn (web/src/engine/layout.ts
+	// SPAWN — the far end of the entrance walkway outside the east door). The client also sends its
 	// real position on connect, so this only covers the one tick between join
 	// and that first input — and any future non-web client. Replace with
 	// server-assigned spawn points when scene definitions land (docs/PLAN.md
 	// §一.A "spawn points").
-	spawnX = 12
+	spawnX = 23.5
 	spawnZ = 0
 
-	// roomHalfX/roomHalfZ mirror web/src/engine/environment.ts's ROOM_HALF_X/Z
-	// — the walkable rectangle, used to sanity-check client-chosen positions.
+	// roomHalfX/roomHalfZ mirror web/src/engine/layout.ts's ROOM_HALF_X/Z —
+	// the room itself (not the walkway outside), used to check where a client
+	// wants its AI partner to sit.
 	roomHalfX = 14
 	roomHalfZ = 10
 )

@@ -16,7 +16,9 @@ import type { AiLevel, AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, 
 import { pickPartnerSeat } from "./aiSeat";
 import { buildProfile, type PlayerProfile } from "./profile";
 import { CameraRig } from "./cameraRig";
-import { buildEnvironment, ROOM_HALF_X, ROOM_HALF_Z, type SeatMarker, type ZoneMarker } from "./environment";
+import { buildEnvironment, ROOM_HALF_Z, type SeatMarker, type ZoneMarker } from "./environment";
+import { GUIDE_MESH, WALK_SURFACE } from "./entrance";
+import { boundsOf, insideAny, walkableRects } from "./layout";
 import { homographyToCssMatrix3d, solveHomography, type Point } from "./homography";
 import { LocalPlayer } from "./localPlayer";
 import { buildNavMesh, type NavMesh2D } from "./navmesh";
@@ -99,6 +101,8 @@ export interface GameOptions {
   onHostResult?: (ok: boolean, error?: string) => void;
   /** A wall TOPIC board was clicked — open its lightbox with the full card. */
   onTopicBoardClick?: (card: TopicCard) => void;
+  /** The rules guide at the entrance was clicked (entrance.ts). */
+  onGuideClick?: () => void;
   /** Our AI partner arrived, left, or a request about it failed (see AiPartnerMsg). */
   onAiPartner?: (msg: AiPartnerMsg) => void;
   /** Our AI partner said something (also shown as a bubble above it). */
@@ -178,7 +182,13 @@ export class Game {
 
     const env = buildEnvironment(this.scene);
     this.rig = new CameraRig(this.scene, canvas);
-    this.local = new LocalPlayer(this.scene, env.tables, "#c8c8c8", env.shadows);
+    // Outside obstacles ride along with the tables (negative n: never a table you sit at).
+    this.local = new LocalPlayer(
+      this.scene,
+      [...env.tables, ...env.obstacles.map((o, i) => ({ ...o, n: -(i + 1) }))],
+      "#c8c8c8",
+      env.shadows,
+    );
     this.remotes = new RemotePlayers(this.scene, env.shadows);
     this.sessionBoards = new SessionBoards(this.scene);
     this.zones = env.zones;
@@ -187,9 +197,11 @@ export class Game {
     // Baking is async (WASM); click-to-move works immediately via the
     // straight-line fallback in moveTo() and switches to real pathing once
     // this resolves.
-    void buildNavMesh(
-      { minX: -ROOM_HALF_X + 0.5, maxX: ROOM_HALF_X - 0.5, minZ: -ROOM_HALF_Z + 0.5, maxZ: ROOM_HALF_Z - 0.5 },
-      [...env.tables, ...env.sofas],
+    // The floor is the room + doorway + walkway (layout.ts), inset like the
+    // old room-only bounds; Recast then erodes it by the agent's radius too.
+    const navFloor = walkableRects(0.2);
+    void buildNavMesh(boundsOf(navFloor), [...env.tables, ...env.sofas, ...env.obstacles], (x, z) =>
+      insideAny(navFloor, x, z),
     ).then((nav) => {
       this.navMesh = nav;
     });
@@ -769,11 +781,16 @@ export class Game {
         return;
       }
 
+      if (mesh?.name === GUIDE_MESH) {
+        this.opts.onGuideClick?.();
+        return;
+      }
+
       const seat = mesh ? this.seatByMesh.get(mesh.name) : undefined;
       if (seat) {
         this.trySit(seat);
         this.bump();
-      } else if (mesh?.name === "floor" && pick?.pickedPoint) {
+      } else if (mesh?.name === WALK_SURFACE && pick?.pickedPoint) {
         if (this.local.seatId) {
           this.local.standUp();
           this.forceSend = true;
