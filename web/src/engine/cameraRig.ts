@@ -79,6 +79,11 @@ export class CameraRig {
     return Math.atan2(v.x, v.z);
   }
 
+  /** Where the active camera is in the world (after update()). */
+  position(): Vector3 {
+    return this.firstPerson ? this.fps.position : this.arc.position;
+  }
+
   update(eye: Vector3, head: Vector3, dt: number): void {
     if (this.firstPerson) {
       this.fps.position.copyFrom(eye);

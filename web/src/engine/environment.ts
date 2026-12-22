@@ -13,6 +13,7 @@ import {
 import { BrickProceduralTexture } from "@babylonjs/procedural-textures";
 import { buildEntrance, ENTRANCE_OBSTACLES, type GuideHandle } from "./entrance";
 import { DOOR_H, DOOR_HALF_W, ROOM_HALF_X, ROOM_HALF_Z, WALL_T } from "./layout";
+import type { Box3 } from "./wallFade";
 
 // The room's size (and the door, walkway and spawn outside it) live in
 // layout.ts; re-exported here for the modules that always imported them from here.
@@ -66,6 +67,14 @@ export interface Environment {
   obstacles: { x: number; z: number; radius: number }[];
   /** The rules guide at the entrance (entrance.ts). */
   guide: GuideHandle;
+  /** The four wall sides, each with its own material, for fading (wallFade.ts). */
+  walls: WallGroup[];
+}
+
+/** One wall side: its pieces' boxes and the material they share. */
+export interface WallGroup {
+  material: StandardMaterial;
+  boxes: Box3[];
 }
 
 /** Zone radius in metres — bigger than a table's seats, smaller than half the
@@ -126,9 +135,14 @@ export function buildEnvironment(scene: Scene): Environment {
   sun.position = new Vector3(18, 24, 14);
   sun.intensity = 1.1;
 
-  const shadows = new ShadowGenerator(1024, sun);
-  shadows.useBlurExponentialShadowMap = true;
-  shadows.blurKernel = 16;
+  // PCF, not the blurred exponential map used before: ESM "leaks" — a surface
+  // slightly nearer the sun than a caster (in the light's view) gets darkened
+  // too, which painted avatars' shadows high up on the outside of the east
+  // wall once the scene grew an outdoor entrance (2026-12-22). PCF compares
+  // depths properly and still gives soft edges.
+  const shadows = new ShadowGenerator(2048, sun);
+  shadows.usePercentageCloserFiltering = true;
+  shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
 
   // Floor
   const floorMat = new StandardMaterial("floor", scene);
@@ -161,14 +175,23 @@ export function buildEnvironment(scene: Scene): Environment {
   const spanZ = ROOM_HALF_Z * 2 + wallT;
   // A wall piece. Its texture is cropped to the piece's share of a full
   // east/west wall (uFrac × vFrac), so bricks keep one size on every piece.
+  // Each wall side gets its own copy of the material, so it can fade on its
+  // own when it's between the camera and you (wallFade.ts, Game.ts).
+  const walls = new Map<string, WallGroup>();
   const mkWall = (name: string, w: number, d: number, x: number, z: number, h = wallH, y = h / 2) => {
     const uFrac = Math.max(w, d) / spanZ;
     const vFrac = h / wallH;
     const faceUV = Array.from({ length: 6 }, () => new Vector4(0, 0, uFrac, vFrac));
     const m = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d, faceUV }, scene);
-    m.material = wallMat;
+    let group = walls.get(name);
+    if (!group) {
+      group = { material: wallMat.clone(name), boxes: [] };
+      walls.set(name, group);
+    }
+    m.material = group.material;
     m.position.set(x, y, z);
     m.receiveShadows = true;
+    group.boxes.push({ minX: x - w / 2, maxX: x + w / 2, minY: y - h / 2, maxY: y + h / 2, minZ: z - d / 2, maxZ: z + d / 2 });
     return m;
   };
   mkWall("wallN", spanX, wallT, 0, -ROOM_HALF_Z);
@@ -309,7 +332,7 @@ export function buildEnvironment(scene: Scene): Environment {
   );
   broadcastDecal.isPickable = false;
 
-  return { shadows, tables, seats, zones, sofas, broadcastZone: BROADCAST_ZONE, obstacles: ENTRANCE_OBSTACLES, guide };
+  return { shadows, tables, seats, zones, sofas, broadcastZone: BROADCAST_ZONE, obstacles: ENTRANCE_OBSTACLES, guide, walls: [...walls.values()] };
 }
 
 /** A simple placeholder chair: a seat pad plus a backrest (rather than a

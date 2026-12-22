@@ -16,9 +16,10 @@ import type { AiLevel, AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, 
 import { pickPartnerSeat } from "./aiSeat";
 import { buildProfile, type PlayerProfile } from "./profile";
 import { CameraRig } from "./cameraRig";
-import { buildEnvironment, ROOM_HALF_Z, type SeatMarker, type ZoneMarker } from "./environment";
+import { buildEnvironment, ROOM_HALF_Z, type SeatMarker, type WallGroup, type ZoneMarker } from "./environment";
 import { GUIDE_MESH, GUIDE_POS, WALK_SURFACE, type GuideHandle } from "./entrance";
 import { boundsOf, insideAny, walkableRects } from "./layout";
+import { FADED_ALPHA, segmentHitsBox, stepAlpha } from "./wallFade";
 import { homographyToCssMatrix3d, solveHomography, type Point } from "./homography";
 import { LocalPlayer } from "./localPlayer";
 import { buildNavMesh, type NavMesh2D } from "./navmesh";
@@ -169,6 +170,7 @@ export class Game {
   private seated = false;
   private inBroadcastZone = false;
   private readonly guide: GuideHandle;
+  private readonly walls: WallGroup[];
   private guideGreeting = false;
   private pendingTopics: { resolve: (lines: string[]) => void; reject: (e: Error) => void; timer: number } | null = null;
   private screenOverlay: HTMLElement | null = null;
@@ -206,6 +208,7 @@ export class Game {
     this.zones = env.zones;
     this.broadcastZone = env.broadcastZone;
     this.guide = env.guide;
+    this.walls = env.walls;
     this.tableCount = env.tables.length;
     // Baking is async (WASM); click-to-move works immediately via the
     // straight-line fallback in moveTo() and switches to real pathing once
@@ -345,6 +348,8 @@ export class Game {
       new Vector3(this.local.x, HEAD_Y, this.local.z),
       dt,
     );
+
+    if (this.fadeWalls(dt)) this.bump();
 
     const zoneId = this.zoneAt(this.local.x, this.local.z);
     const zoneChanged = zoneId !== this.zoneId;
@@ -772,6 +777,24 @@ export class Game {
   private moveTo(x: number, z: number, seat: SeatMarker | null = null): void {
     const path = this.navMesh?.findPath({ x: this.local.x, z: this.local.z }, { x, z }) ?? [{ x, z }];
     this.local.setPath(path, seat);
+  }
+
+  /** Fade the walls between the camera and our head (wallFade.ts); true
+   * while any is still changing, so the scene keeps rendering. In first
+   * person the camera is our eye, so nothing is ever in the way. */
+  private fadeWalls(dt: number): boolean {
+    const cam = this.rig.position();
+    const head = { x: this.local.x, y: HEAD_Y, z: this.local.z };
+    let changing = false;
+    for (const w of this.walls) {
+      const blocked = !this.rig.firstPerson && w.boxes.some((b) => segmentHitsBox(cam, head, b));
+      const target = blocked ? FADED_ALPHA : 1;
+      const a = w.material.alpha;
+      if (a === target) continue;
+      w.material.alpha = stepAlpha(a, target, dt);
+      changing = true;
+    }
+    return changing;
   }
 
   private bump(): void {

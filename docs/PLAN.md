@@ -745,6 +745,16 @@
 >     Ollama 1b 很弱：初級只寫出 2 張、引言是問題；高級把卡斷行（已修）。先記成已知限制。
 >   - **檢查**：gofmt/vet/go test 全過（新增 ai/topics_test、game/topics_test）；web typecheck/lint/vitest 65 過。
 >   **下次接續**：(1) 攝影機遇牆淡出；(2) 部署＋訪客連結；(3) 對話後回饋報告。
+> - 2026-12-22（續）：**攝影機遇牆淡出**（瀏覽器實測 OK、已 commit）。四面牆各自一份材質（`wallMat.clone`），environment 回傳
+>   `walls`（每面的盒子＋材質）。每幀從攝影機到自己頭（y 1.4）拉一條線段，`engine/wallFade.ts` 的 `segmentHitsBox`
+>   （slab 測試，純函式）判斷穿過哪面牆，那面 alpha 平滑降到 0.18，不擋了再回 1（`stepAlpha`，指數趨近、接近就停在目標）；
+>   還在變就 bump 讓 render-on-demand 繼續畫。第一人稱一律不淡。牆上掛的東西（黑板、大螢幕、門框）不跟著淡——
+>   看起來像浮在半空，先這樣，使用者覺得怪再處理。**檢查**：typecheck/lint/vitest 72 過（新增 wallFade.test 7 個）。
+>   使用者截圖：角色的影子出現在東牆外側、門上方很高的地方。原因是陰影用的 **blur ESM（指數陰影貼圖）會漏光**：
+>   在光源視角下「比遮擋物稍微靠近太陽」的面也會被算暗；加了室外入口和樹以後陰影範圍變大，深度被壓縮，漏得更明顯。
+>   改成 **PCF**（`usePercentageCloserFiltering`、QUALITY_MEDIUM，貼圖 1024→2048），正確比較深度、邊緣仍然柔和。
+>   **下次接續**：(1) 部署＋訪客連結；(2) 對話後回饋報告；
+>   (3) 真角色模型。
 
 ## Context（為什麼做這個）
 
@@ -1151,7 +1161,7 @@ low-poly 3D 模型（椅子、桌子、雪人、樹、房間結構有體積與�
   **2026-09-21 決定暫不做**：使用者說「就這一間房間，空間增大一點就好，目前不需要多房間」——
   改成把 Cafe 放大（22×16 → 28×20），Reception/側邊欄/org-space-room 路由整包延後，需要時再議。
 - ~~navmesh 尋路（`RecastJSPlugin`）取代簡易移動~~ ← ✅ **2026-10-01 完成**，改用 `recast-navigation`
-  而非 `RecastJSPlugin`（見「Phase 2 現況」）。攝影機遇牆淡出仍未做。
+  而非 `RecastJSPlugin`（見「Phase 2 現況」）。攝影機遇牆淡出 ← ✅ 2026-12-22 完成（見下方 2026-12-22 續）。
 - 牆面嵌入：圖片 / 網頁 / YouTube / 白板（tldraw 或 Excalidraw）/ 計時器 widget。
 - 狀態（In a meeting / Focus time…）、emote / 舉手。← ✅ **程式碼完成（2026-09-23）**，見下方
   「Phase 2 現況」。

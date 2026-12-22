@@ -273,7 +273,8 @@ joining later won't see earlier messages.
 
 WASD / arrow keys to move · click the floor to walk there (automatically routes around tables via
 navmesh pathfinding) · click a chair to sit (click again to stand) · drag to orbit the camera ·
-scroll to zoom · `V` to toggle first/third person.
+scroll to zoom · `V` to toggle first/third person. A wall between the camera and your avatar fades
+to see-through, so you never lose sight of yourself (things mounted on it, like the boards, stay).
 
 The bottom bar, left to right (media buttons work once LiveKit is connected; hover any button for a tooltip):
 - the room, connection status, people online and a voice-status dot
