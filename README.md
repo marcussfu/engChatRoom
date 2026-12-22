@@ -280,6 +280,29 @@ joining later won't see earlier messages.
 3. If the realtime server prints `chat persistence enabled (Postgres)`, it's wired up; the server
    creates its own tables on startup (`Store.Migrate`), no separate migration step needed.
 
+## Deploying (Render, free)
+
+The whole site is one service: the root `Dockerfile` builds the web app and the Go server
+into one image, and the server serves the page, `/ws` and `/token` from the same origin
+(`STATIC_DIR`). Once deployed, only pages from that site may open a WebSocket.
+
+1. Push the repo to GitHub; in Render choose **New → Blueprint** and pick the repo —
+   it reads `render.yaml` (a free Docker web service in Singapore).
+2. Fill in the secrets it asks for: `GEMINI_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`,
+   `LIVEKIT_API_SECRET`, `HOST_KEY` (same values as `realtime/.env`).
+3. When the build finishes, the `https://….onrender.com` URL is the guest link.
+
+Free-plan limits: the service sleeps after 15 minutes without traffic and takes about a
+minute to wake (open browsers send a keep-alive ping every 4 minutes, so a room in use stays
+up); waking starts an empty room. There's no Ollama in the cloud, so the AI uses Gemini only
+(one retry on Gemini's "overloaded" 503). Gemini's free tier may use prompts for training —
+switch to a paid key before real users.
+
+Try the deployed setup locally (no Docker needed): `pnpm build`, then in `realtime/`
+run `STATIC_DIR=../web/dist go run ./cmd/server` and open http://localhost:8787.
+Or with Docker: `docker build -t engchatroom .` then
+`docker run -p 8787:8787 --env-file realtime/.env engchatroom`.
+
 ## Controls
 
 WASD / arrow keys to move · click the floor to walk there (automatically routes around tables via

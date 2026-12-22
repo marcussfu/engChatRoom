@@ -219,6 +219,26 @@ Gemini 免費版偶爾會回 503（「需求量大」），這時會改用 Ollam
 3. 啟動 realtime 伺服器時印出 `chat persistence enabled (Postgres)` 代表接上了；資料表
    由伺服器自己在啟動時建立（`Store.Migrate`），不用額外跑 migration。
 
+## 部署（Render 免費版）
+
+整個網站是一個服務：根目錄的 `Dockerfile` 把網頁和 Go 伺服器打包成一個 image，伺服器從同一個
+網址提供頁面、`/ws` 和 `/token`（`STATIC_DIR`）。部署後只接受自己網站的頁面開 WebSocket。
+
+1. 把 repo push 到 GitHub；在 Render 選 **New → Blueprint**、選這個 repo——它會讀 `render.yaml`
+   （新加坡機房的免費 Docker web service）。
+2. 填它要的 secrets：`GEMINI_API_KEY`、`LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET`、
+   `HOST_KEY`（跟 `realtime/.env` 一樣的值）。
+3. build 完成後，`https://….onrender.com` 那個網址就是訪客連結。
+
+免費版限制：15 分鐘沒流量會睡著，下一個人要等大約 1 分鐘才醒（開著的瀏覽器每 4 分鐘送一次
+keep-alive，所以有人在用的房間不會睡）；醒來是空房間。雲端沒有 Ollama，AI 只用 Gemini
+（遇到 503「overloaded」會重試一次）。Gemini 免費版可能拿資料訓練——給真人用前要換付費 key。
+
+本機模擬部署版（不需要 Docker）：`pnpm build`，然後在 `realtime/` 執行
+`STATIC_DIR=../web/dist go run ./cmd/server`，開 http://localhost:8787。
+有 Docker 的話：`docker build -t engchatroom .`，再
+`docker run -p 8787:8787 --env-file realtime/.env engchatroom`。
+
 ## 操作
 
 WASD／方向鍵移動 · 點地板走過去（會自動繞開桌子，navmesh 尋路）· 點椅子坐下（再點一次站起）·

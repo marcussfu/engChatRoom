@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // ErrRateLimited means the provider refused the call for quota reasons (HTTP
@@ -42,6 +43,9 @@ type GeminiBrain struct {
 	BaseURL string
 	// HTTP is the client to use; nil means http.DefaultClient.
 	HTTP *http.Client
+	// RetryDelay is the pause before the one retry of an overloaded (503)
+	// call. 0 means 1.5s.
+	RetryDelay time.Duration
 }
 
 const geminiBaseURL = "https://generativelanguage.googleapis.com"
@@ -133,7 +137,34 @@ func (b *GeminiBrain) geminiRequestFor(msgs []Message, longTokens int) geminiReq
 	return req
 }
 
+// errOverloaded marks Gemini's "try again later" answers (HTTP 503 "model is
+// overloaded / high demand", 500): worth one retry before giving up, since
+// the free tier hits these often and they usually pass in a second or two.
+var errOverloaded = errors.New("model overloaded")
+
+// defaultGeminiRetryDelay is the pause before retrying an overloaded call.
+const defaultGeminiRetryDelay = 1500 * time.Millisecond
+
 func (b *GeminiBrain) generate(ctx context.Context, msgs []Message) (string, error) {
+	text, err := b.generateOnce(ctx, msgs)
+	if !errors.Is(err, errOverloaded) {
+		return text, err
+	}
+	delay := b.RetryDelay
+	if delay <= 0 {
+		delay = defaultGeminiRetryDelay
+	}
+	t := time.NewTimer(delay)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return "", err
+	case <-t.C:
+	}
+	return b.generateOnce(ctx, msgs)
+}
+
+func (b *GeminiBrain) generateOnce(ctx context.Context, msgs []Message) (string, error) {
 	longTokens, long := longOutput(ctx)
 	greq := b.geminiRequestFor(msgs, longTokens)
 	if wantsJSON(ctx) {
@@ -178,6 +209,13 @@ func (b *GeminiBrain) generate(ctx context.Context, msgs []Message) (string, err
 			msg = out.Error.Message
 		}
 		return "", fmt.Errorf("gemini: %w: %s", ErrRateLimited, msg)
+	}
+	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusInternalServerError {
+		msg := ""
+		if out.Error != nil {
+			msg = out.Error.Message
+		}
+		return "", fmt.Errorf("gemini: HTTP %d: %w: %s", resp.StatusCode, errOverloaded, msg)
 	}
 	if resp.StatusCode != http.StatusOK || out.Error != nil {
 		// e.g. 400 API_KEY_INVALID, 404 model not found

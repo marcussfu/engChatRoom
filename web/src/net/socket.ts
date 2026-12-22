@@ -20,13 +20,22 @@ export interface NetHandlers {
 }
 
 const DEFAULT_URL = "ws://localhost:8787/ws";
+/** How often an open socket sends a keep-alive ping (see PingMsg). */
+const PING_MS = 4 * 60_000;
 
 /** Resolve the realtime server's WebSocket URL the same way everywhere:
- * an explicit override, else VITE_REALTIME_URL, else the local dev default.
+ * an explicit override, else VITE_REALTIME_URL, else — in dev — the local
+ * server, and in a production build the site that served this page (the
+ * deployed realtime server serves the web app too: one origin).
  * Exported so other callers (e.g. the LiveKit token fetch, which needs the
  * realtime server's HTTP origin) derive from the same value Net actually uses. */
 export function resolveRealtimeUrl(explicit?: string): string {
-  return explicit ?? import.meta.env.VITE_REALTIME_URL ?? DEFAULT_URL;
+  return explicit ?? import.meta.env.VITE_REALTIME_URL ?? (import.meta.env.DEV ? DEFAULT_URL : sameSiteUrl());
+}
+
+function sameSiteUrl(): string {
+  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${scheme}://${window.location.host}/ws`;
 }
 
 /**
@@ -41,6 +50,7 @@ export class Net {
   private name = "guest";
   private closedByUs = false;
   private backoffMs = 1000;
+  private pingTimer?: number;
 
   constructor(handlers: NetHandlers, url?: string) {
     this.h = handlers;
@@ -62,6 +72,8 @@ export class Net {
       this.backoffMs = 1000;
       this.h.onStatus?.("open");
       this.send({ t: "join", name: this.name });
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = window.setInterval(() => this.send({ t: "ping" }), PING_MS);
     };
 
     ws.onmessage = (ev) => {
@@ -115,6 +127,7 @@ export class Net {
     };
 
     ws.onclose = () => {
+      window.clearInterval(this.pingTimer);
       this.h.onStatus?.("closed");
       if (this.closedByUs) return;
       window.setTimeout(() => this.open(), this.backoffMs);

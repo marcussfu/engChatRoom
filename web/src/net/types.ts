@@ -286,4 +286,11 @@ export interface SendDmMsg {
 
 export type SendGuideMsg = { t: "guide"; action: "rules" } | { t: "guide"; action: "ask"; body: string };
 
-export type ClientMsg = JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg | AiMsg | SendDmMsg | SendGuideMsg;
+/** Keep-alive: a free host (Render) puts the server to sleep after 15 minutes
+ * without a message *from* a browser, even with sockets open — e.g. a table
+ * just talking over voice. The server ignores it. */
+export interface PingMsg {
+  t: "ping";
+}
+
+export type ClientMsg = PingMsg | JoinMsg | InputMsg | SendChatMsg | SendEmoteMsg | HostMsg | AiMsg | SendDmMsg | SendGuideMsg;

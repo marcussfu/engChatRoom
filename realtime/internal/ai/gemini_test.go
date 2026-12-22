@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeGemini answers generateContent with status/body, and hands the request
@@ -105,5 +106,40 @@ func TestGeminiErrors(t *testing.T) {
 	_, err := (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: limited.URL}).Greeting(context.Background(), emma, Setting{})
 	if !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("429 err = %v, want ErrRateLimited", err)
+	}
+}
+
+func TestGeminiRetriesOnceWhenOverloaded(t *testing.T) {
+	const busy = `{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}`
+	calls := 0
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(busy))
+			return
+		}
+		_, _ = w.Write([]byte(geminiOK))
+	}))
+	t.Cleanup(flaky.Close)
+	got, err := (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: flaky.URL, RetryDelay: time.Millisecond}).Greeting(context.Background(), emma, Setting{})
+	if err != nil || got != "Oh, hiking! Where do you go?" || calls != 2 {
+		t.Fatalf("got %q, %v after %d calls; want the reply after 2", got, err, calls)
+	}
+
+	// Still overloaded after the retry: give up (the fallback brain takes over).
+	n := 0
+	down := fakeGemini(t, http.StatusServiceUnavailable, busy, func(*http.Request, geminiRequest) { n++ })
+	_, err = (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: down.URL, RetryDelay: time.Millisecond}).Greeting(context.Background(), emma, Setting{})
+	if err == nil || !strings.Contains(err.Error(), "overloaded") || n != 2 {
+		t.Fatalf("err = %v after %d calls; want an overloaded error after 2", err, n)
+	}
+
+	// A 400 is not retried.
+	n = 0
+	bad := fakeGemini(t, http.StatusBadRequest, `{"error":{"code":400,"message":"bad","status":"INVALID_ARGUMENT"}}`, func(*http.Request, geminiRequest) { n++ })
+	_, _ = (&GeminiBrain{APIKey: "k", Model: "m", BaseURL: bad.URL, RetryDelay: time.Millisecond}).Greeting(context.Background(), emma, Setting{})
+	if n != 1 {
+		t.Fatalf("400 made %d calls, want 1", n)
 	}
 }

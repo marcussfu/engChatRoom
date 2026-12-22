@@ -150,6 +150,8 @@ func (c *Client) readPump(ctx context.Context) {
 			c.room.handleDM(c, msg)
 		case "guide":
 			c.room.handleGuide(c, msg)
+		case "ping":
+			// keep-alive so a free host doesn't sleep under an idle table
 		default:
 			// ignore unknown message types for forward-compat
 		}

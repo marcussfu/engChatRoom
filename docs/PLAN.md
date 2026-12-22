@@ -772,6 +772,22 @@
 >     web typecheck/lint/vitest 72 過。
 >   - 實測時一開始卡在「正在寫回饋…」——沒重啟 `go run`，舊伺服器忽略未知 action。前端加 100 秒逾時，提示可能要重啟伺服器。
 >   **下次接續**：(1) 部署＋訪客連結；(2) 真角色模型。
+> - 2026-12-22（續三）：**部署準備（Render 免費版）**（程式碼完成，**還沒真的部署**）。使用者選「先 Render、之後轉 Fly」
+>   （Fly 約 US$2/月，11 月新出 Free plan 未確認內容；Render 免費但 15 分鐘沒流量會睡、喚醒約 1 分鐘）。
+>   **改成一個服務**（不再是 Cloudflare Pages＋Fly 兩個）：Go 伺服器設 `STATIC_DIR` 時直接提供 `web/dist`
+>   （index.html no-cache、`/assets/*` immutable），網頁、`/ws`、`/token` 同源 → 不用 CORS、一個帳號。
+>   - `STATIC_DIR` 設了就 `SetSameOriginOnly`：WebSocket 只收自己網站的頁面（本機實測：同源 101、別的 Origin 403）。
+>   - 前端 production build 沒設 `VITE_REALTIME_URL` 時連「頁面所在網站」的 `/ws`（dev 仍是 localhost:8787）。
+>   - 伺服器讀平台給的 `PORT`。瀏覽器每 4 分鐘送 `{"t":"ping"}`——Render 只看「瀏覽器送來的訊息」判斷有沒有人，
+>     整桌只用語音聊、不動不打字也不會被睡掉。
+>   - Gemini 遇 503/500 先等 1.5 秒重試一次（`RetryDelay`，有測試），雲端沒有 Ollama 備援所以更重要。
+>   - 根目錄 `Dockerfile`（node 建 web → go 建 binary → distroless nonroot）、`.dockerignore`（排除 .env）、`render.yaml`
+>     （free、singapore、healthz、secrets 用 `sync: false` 在 Render 後台填）。Docker 本機沒開，image **還沒實際 build 過**——
+>     第一次在 Render build 時確認。
+>   - 本機模擬部署版（`STATIC_DIR=../web/dist`、port 8799）已開給使用者試，**使用者還沒回報結果**。
+>   **下次接續**：(1) 本機 `STATIC_DIR` 模式瀏覽器試一下（走動、聊天、AI、回饋）；(2) 使用者註冊 Render
+>   （GitHub 登入）→ New → Blueprint 選 repo → 在 Render 後台填 5 個 secrets（不要貼到聊天）→ 看第一次 Docker build
+>   有沒有過 → 手機＋電腦兩台實測訪客連結（看得到、聽得到）；(3) 真角色模型。
 
 ## Context（為什麼做這個）
 

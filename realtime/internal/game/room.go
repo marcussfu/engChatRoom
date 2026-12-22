@@ -51,6 +51,9 @@ type Room struct {
 	// and the shared secret hosts must present; empty disables host commands.
 	session *event.Session
 	hostKey string
+	// sameOriginOnly rejects WebSockets opened by pages from other sites
+	// (set when deployed; see SetSameOriginOnly).
+	sameOriginOnly bool
 
 	// brain answers for every AI partner (see partner.go), each call capped
 	// at brainTimeout.
@@ -124,6 +127,12 @@ func (r *Room) SetChatStore(s ChatStore) {
 // serving traffic.
 func (r *Room) SetHostKey(key string) {
 	r.hostKey = key
+}
+
+// SetSameOriginOnly makes ServeWS accept only pages served from this same
+// host — right once this server serves the web app itself. Call before Run.
+func (r *Room) SetSameOriginOnly(on bool) {
+	r.sameOriginOnly = on
 }
 
 // Run broadcasts a snapshot every tick until ctx is cancelled. Idle ticks (no
@@ -284,9 +293,10 @@ func (r *Room) broadcastCtl(msg protocol.ServerMsg) {
 // disconnects.
 func (r *Room) ServeWS(w http.ResponseWriter, req *http.Request) {
 	conn, err := websocket.Accept(w, req, &websocket.AcceptOptions{
-		// Phase 0: dev runs web and server on different ports. Lock this down
-		// (or front with a reverse proxy) before any real deployment.
-		InsecureSkipVerify: true,
+		// Dev runs the page (Vite) and this server on different ports, so any
+		// origin is allowed there; deployed, the server serves the page itself
+		// and only accepts its own origin (the library's default check).
+		InsecureSkipVerify: !r.sameOriginOnly,
 	})
 	if err != nil {
 		log.Printf("ws accept: %v", err)

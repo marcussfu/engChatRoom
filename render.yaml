@@ -1,0 +1,33 @@
+# Render Blueprint (https://render.com/docs/blueprint-spec): one free web
+# service built from the root Dockerfile — the Go server serves the web app,
+# /ws and /token. Secrets (sync: false) are typed into Render's dashboard
+# when the Blueprint is created; they never live in git.
+#
+# Free-plan caveats: the service sleeps after 15 minutes without traffic
+# (browsers send a keep-alive ping every 4 minutes while open, so a room in
+# use stays up) and takes about a minute to wake; waking starts an empty
+# room (chat history is in memory unless DATABASE_URL is set).
+services:
+  - type: web
+    name: engchatroom
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: AI_BRAIN
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: HOST_KEY
+        sync: false

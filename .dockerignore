@@ -1,0 +1,13 @@
+# Keep the build context small and secrets out of the image.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!realtime/.env.example
+realtime/bin
+realtime/tmp
+*.tsbuildinfo
+.git
+.claude
+docs
+infra

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,6 +29,10 @@ func main() {
 	}
 
 	addr := envOr("ADDR", ":8787")
+	// Cloud hosts (Fly.io, Render, …) say which port to listen on via PORT.
+	if port := os.Getenv("PORT"); port != "" && os.Getenv("ADDR") == "" {
+		addr = ":" + port
+	}
 	tickRate := envIntOr("TICK_RATE", 15)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -69,6 +74,14 @@ func main() {
 	room.SetBrain(brain, brainTimeout)
 	log.Printf("AI partner brain: %s", brainDesc)
 
+	// STATIC_DIR (the deployed image sets it) makes this server also serve
+	// the built web app (web/dist), so the whole site is one origin: the page,
+	// /ws and /token. Then only pages from this site may open a WebSocket.
+	// Unset (local dev) the Vite dev server serves the page on another port,
+	// so any origin is allowed.
+	staticDir := os.Getenv("STATIC_DIR")
+	room.SetSameOriginOnly(staticDir != "")
+
 	go room.Run(ctx)
 
 	mux := http.NewServeMux()
@@ -87,6 +100,11 @@ func main() {
 		log.Println("LiveKit token endpoint enabled at /token")
 	} else {
 		log.Println("LIVEKIT_URL/LIVEKIT_API_KEY/LIVEKIT_API_SECRET not set — /token will respond 503")
+	}
+
+	if staticDir != "" {
+		mux.Handle("/", staticHandler(staticDir))
+		log.Printf("serving the web app from %s", staticDir)
 	}
 
 	srv := &http.Server{
@@ -191,4 +209,19 @@ func envIntOr(key string, def int) int {
 		}
 	}
 	return def
+}
+
+// staticHandler serves the built web app. index.html is never cached (so a
+// new deploy shows up on reload); Vite's hashed files under /assets are
+// cached for good.
+func staticHandler(dir string) http.Handler {
+	files := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
 }
