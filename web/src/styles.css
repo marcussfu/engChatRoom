@@ -1239,3 +1239,34 @@ body,
   border-radius: 8px;
   padding: 7px 10px;
 }
+
+/* AI topic writer in the host console. */
+.host__ai {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+}
+.host__aiRow {
+  display: flex;
+  gap: 6px;
+}
+.host__aiRow select,
+.host__aiRow input {
+  font: inherit;
+  font-size: 12.5px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 5px 6px;
+  min-width: 0;
+}
+.host__aiRow select option {
+  color: #000;
+}
+.host__aiRow input {
+  flex: 1;
+}

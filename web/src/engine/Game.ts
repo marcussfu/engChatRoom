@@ -134,6 +134,8 @@ const DEFAULT_STATUS: PlayerStatus = "present";
  * GUIDE_GREET_FAR (the gap keeps it from flickering at the edge). */
 const GUIDE_GREET_NEAR = 4;
 const GUIDE_GREET_FAR = 5.5;
+/** The server gives a local model up to a couple of minutes for a set of cards. */
+const TOPICS_TIMEOUT_MS = 150_000;
 
 export class Game {
   private readonly engine: Engine;
@@ -168,6 +170,7 @@ export class Game {
   private inBroadcastZone = false;
   private readonly guide: GuideHandle;
   private guideGreeting = false;
+  private pendingTopics: { resolve: (lines: string[]) => void; reject: (e: Error) => void; timer: number } | null = null;
   private screenOverlay: HTMLElement | null = null;
   private screenEmbedUrl: string | null = null;
   private readonly canvas: HTMLCanvasElement;
@@ -293,6 +296,7 @@ export class Game {
           this.bump();
         },
         onHostResult: (m) => this.opts.onHostResult?.(m.ok === true, m.error),
+        onHostTopics: (m) => this.settleTopics(m.error ? new Error(m.error) : (m.lines ?? [])),
         onEmote: (m) => {
           // Our own emotes never round-trip back to us as a *visual* here —
           // sendEmote() already spawns the local burst optimistically (no
@@ -611,6 +615,27 @@ export class Game {
       topic: s.topic,
       rotateToTable: target ? target.table : null,
     });
+  }
+
+  /** AI-written topic cards as topics-box lines. Rejects with the server's
+   * reason (no AI, wrong key, quota…) or after TOPICS_TIMEOUT_MS. One at a
+   * time: a new request replaces a pending one. */
+  hostTopics(key: string, level: AiLevel, theme: string, count: number): Promise<string[]> {
+    this.settleTopics(new Error("replaced by a newer request"));
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => this.settleTopics(new Error("AI 太久沒回應，請再試一次")), TOPICS_TIMEOUT_MS);
+      this.pendingTopics = { resolve, reject, timer };
+      this.net.sendHost({ t: "host", action: "topics", key, level, body: theme, rounds: count });
+    });
+  }
+
+  private settleTopics(result: string[] | Error): void {
+    const p = this.pendingTopics;
+    if (!p) return;
+    this.pendingTopics = null;
+    window.clearTimeout(p.timer);
+    if (result instanceof Error) p.reject(result);
+    else p.resolve(result);
   }
 
   hostStart(key: string, cfg: HostStartConfig): void {

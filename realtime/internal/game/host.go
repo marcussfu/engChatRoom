@@ -1,12 +1,14 @@
 package game
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log"
 	"time"
 
+	"github.com/marcussfu/engchatroom/realtime/internal/ai"
 	"github.com/marcussfu/engchatroom/realtime/internal/event"
 	"github.com/marcussfu/engchatroom/realtime/internal/protocol"
 )
@@ -31,7 +33,16 @@ var (
 // after readPump returns, on the same goroutine).
 func (r *Room) handleHost(c *Client, msg protocol.ClientMsg) {
 	if err := r.authorizeHost(c, msg.Key); err != nil {
-		c.trySend(protocol.ServerMsg{T: "hostResult", Error: err.Error()})
+		reply := "hostResult"
+		if msg.Action == "topics" {
+			reply = "hostTopics" // its answer type, so the console waiting for it hears no
+		}
+		c.trySend(protocol.ServerMsg{T: reply, Error: err.Error()})
+		return
+	}
+
+	if msg.Action == "topics" {
+		r.writeTopics(c, msg)
 		return
 	}
 
@@ -83,4 +94,50 @@ func (r *Room) authorizeHost(c *Client, key string) error {
 	}
 	c.hostFailures = 0
 	return nil
+}
+
+// minTopicTimeout is the least time given to writing a set of topic cards:
+// several cards are far longer than one chat line.
+const minTopicTimeout = 60 * time.Second
+
+var (
+	errTopicsOff  = errors.New("AI topics need an AI brain (AI_BRAIN=gemini or ollama) — this server uses echo")
+	errTopicsBusy = errors.New("the AI is already writing topics — wait for them")
+	errTopicsFail = errors.New("the AI couldn't write topics — try again")
+)
+
+// writeTopics answers a host's "topics" request ({level, body: theme,
+// rounds: how many}) with a hostTopics message of topic-box lines, off the
+// readPump goroutine (it takes seconds). One request per room at a time.
+func (r *Room) writeTopics(c *Client, msg protocol.ClientMsg) {
+	w, _ := r.brain.(ai.Writer)
+	if w == nil {
+		c.trySend(protocol.ServerMsg{T: "hostTopics", Error: errTopicsOff.Error()})
+		return
+	}
+	if !r.writingTopics.CompareAndSwap(false, true) {
+		c.trySend(protocol.ServerMsg{T: "hostTopics", Error: errTopicsBusy.Error()})
+		return
+	}
+	level, theme, n := ai.ParseLevel(msg.Level), msg.Body, msg.Rounds
+	timeout := max(minTopicTimeout, r.brainTimeout)
+	id := c.state.ID
+	go func() {
+		defer r.writingTopics.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		started := time.Now()
+		lines, err := ai.WriteTopics(ctx, w, level, theme, n)
+		if err != nil {
+			log.Printf("ai topics for %s: %v", id, err)
+			e := errTopicsFail
+			if errors.Is(err, ai.ErrRateLimited) {
+				e = errRateLimited
+			}
+			r.sendToPlayer(id, protocol.ServerMsg{T: "hostTopics", Error: e.Error()}, nil)
+			return
+		}
+		log.Printf("ai topics for %s: %d cards (%s, theme %q) in %s", id, len(lines), level, theme, time.Since(started).Round(time.Millisecond))
+		r.sendToPlayer(id, protocol.ServerMsg{T: "hostTopics", Lines: lines}, nil)
+	}()
 }

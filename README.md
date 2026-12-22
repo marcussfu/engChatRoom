@@ -116,6 +116,13 @@ participant (they walk over and click a chair themselves). People in white chair
    same brain as the AI partners (Gemini → Ollama fallback); if the brain fails or takes longer
    than 20 s, a built-in template is said instead, so the room always hears the announcement.
    With `AI_BRAIN=echo` it's always the template.
+7. **✨ AI topics**: under the topics box, pick a level (初級/中級/高級), optionally type a theme
+   ("travel", "school life"…), and press **✨ AI 產生 N 個話題** (N = the number of rounds, at most
+   8). The AI writes that many cards — title, a short intro, and 4 questions — in the box's own
+   `title | intro | question | …` format, added below whatever you've already typed, so you can edit
+   or delete lines before starting. Needs the host key and an LLM brain (not `AI_BRAIN=echo`).
+   Gemini writes good cards in a few seconds; the small local model (llama3.2:1b) is much weaker
+   (often no proper intro, sometimes nothing usable — then just try again).
 
 Until there's an account system, being "host" just means "knowing the `HOST_KEY`"; the same
 connection gets locked out after 5 wrong guesses and has to refresh to try again.

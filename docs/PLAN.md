@@ -730,6 +730,21 @@
 >   (2) 攝影機遇牆淡出（有了室外走道更需要）。
 >   (3) 部署＋訪客連結（Cloudflare Pages + Fly.io，要使用者註冊帳號；正式給人用前 Gemini 免費版會拿資料訓練，要換）。
 >   (4) 對話後回饋報告（§8.4）→ (5) 真角色模型 → 之後：帳號、AI 語音（Phase 3）、白板嵌入、成員名單小改進。
+>
+> - 2026-12-22：**AI 產生話題（§8.4）**（瀏覽器實測 OK、已 commit）。主持面板話題欄下方：程度選單＋主題輸入＋「✨ AI 產生 N 個話題」
+>   （N＝輪數，最多 8），結果**加在**話題欄現有內容下面（用原本的 `標題 | 文章 | 問題…` 語法），開始前可改。
+>   - 協定：host action `topics`（要主持金鑰；`level`、`body`＝主題、`rounds`＝張數）→ 只回給要的人
+>     `{"t":"hostTopics","lines":[…]}` 或 `{"error":…}`；金鑰錯也回 `hostTopics`（不是 hostResult），等待中的面板才收得到。
+>     全房同時只能有一個在寫（`writingTopics` atomic），逾時 max(60s, brainTimeout)。前端 `Game.hostTopics()` 回 Promise（150 秒逾時）。
+>   - `ai/output.go`：`WithLongOutput(ctx, maxTokens)`——用 context 告訴大腦「這次要長文、保留換行」（聊天回覆平常會被
+>     CleanReply 壓成一行、截 600 字）；Gemini／Ollama 都看它，FallbackBrain 直接傳 ctx，不用改介面。
+>   - `ai/topics.go`：prompt 要求每張一行、固定格式、依程度（CEFR）調整、避開政治宗教；`ParseTopicLines` 清掉編號／markdown／
+>     `Title:` 標籤、去重複、每段截長度（標題 100、引言 300、問題 150×4），沒有標題＋引言＋至少一題的行丟掉；
+>     小模型會把一張卡在標題後斷行，以 `|` 開頭的行接回上一行。`event` 的 `maxTopicLineRunes` 800 → 1100，長卡才不會被截。
+>   - **實測**：Gemini 初級 4 張 7 秒、高級（technology and work）3 張很好；一次遇到 Google 503（高負載，正式會改用 Ollama）。
+>     Ollama 1b 很弱：初級只寫出 2 張、引言是問題；高級把卡斷行（已修）。先記成已知限制。
+>   - **檢查**：gofmt/vet/go test 全過（新增 ai/topics_test、game/topics_test）；web typecheck/lint/vitest 65 過。
+>   **下次接續**：(1) 攝影機遇牆淡出；(2) 部署＋訪客連結；(3) 對話後回饋報告。
 
 ## Context（為什麼做這個）
 

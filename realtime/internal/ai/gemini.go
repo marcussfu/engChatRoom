@@ -106,10 +106,13 @@ type geminiResponse struct {
 // geminiRequestFor maps provider-neutral messages onto Gemini's shape: the
 // system message becomes systemInstruction, and the assistant role is
 // called "model".
-func (b *GeminiBrain) geminiRequestFor(msgs []Message) geminiRequest {
+func (b *GeminiBrain) geminiRequestFor(msgs []Message, longTokens int) geminiRequest {
 	maxTokens := b.MaxTokens
 	if maxTokens <= 0 {
 		maxTokens = 256
+	}
+	if longTokens > 0 {
+		maxTokens = longTokens
 	}
 	req := geminiRequest{GenerationConfig: geminiGenerationConfig{MaxOutputTokens: maxTokens}}
 	if b.ThinkingLevel != "" {
@@ -129,7 +132,8 @@ func (b *GeminiBrain) geminiRequestFor(msgs []Message) geminiRequest {
 }
 
 func (b *GeminiBrain) generate(ctx context.Context, msgs []Message) (string, error) {
-	body, err := json.Marshal(b.geminiRequestFor(msgs))
+	longTokens, long := longOutput(ctx)
+	body, err := json.Marshal(b.geminiRequestFor(msgs, longTokens))
 	if err != nil {
 		return "", err
 	}
@@ -190,6 +194,9 @@ func (b *GeminiBrain) generate(ctx context.Context, msgs []Message) (string, err
 		}
 	}
 	text := CleanReply(sb.String(), cand.FinishReason == "MAX_TOKENS")
+	if long {
+		text = cleanLong(sb.String())
+	}
 	if text == "" {
 		return "", fmt.Errorf("gemini: empty reply (finishReason %s)", cand.FinishReason)
 	}

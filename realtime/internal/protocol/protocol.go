@@ -75,6 +75,10 @@ type ClientMsg struct {
 	// it announces the opening, each round, a reminder, and the closing in
 	// room chat, as sender "ai-host".
 	AIHost bool `json:"aiHost"`
+	// Action "topics" asks the AI for topic cards: Level, Body = an optional
+	// theme, Rounds = how many (capped at ai.MaxTopicCards). Answered with
+	//	{"t":"hostTopics","lines":["Title | intro | Q | Q", …]}  /  {"t":"hostTopics","error":"…"}
+	// The lines go into the host's topics box; nothing starts until "start".
 
 	// AI partner ("ai" messages) reuse Action, plus SeatID/X/Z/Yaw for
 	// "summon" (where the partner should sit — the server has no seat map, so
@@ -218,4 +222,7 @@ type ServerMsg struct {
 
 	// Rules is the entrance guide's rules card ("guide" only).
 	Rules []GuideRule `json:"rules,omitempty"`
+	// Lines are AI-written topic cards in the host console's topic syntax
+	// ("hostTopics" only, to the host who asked).
+	Lines []string `json:"lines,omitempty"`
 }

@@ -36,7 +36,7 @@ func guideRig(t *testing.T, brain ai.Brain) hostRig {
 	go room.Run(ctx)
 	srv := httptest.NewServer(http.HandlerFunc(room.ServeWS))
 	t.Cleanup(srv.Close)
-	return hostRig{ctx: ctx, url: "ws" + strings.TrimPrefix(srv.URL, "http")}
+	return hostRig{ctx: ctx, url: "ws" + strings.TrimPrefix(srv.URL, "http"), room: room}
 }
 
 func TestGuideSendsTheRulesCard(t *testing.T) {

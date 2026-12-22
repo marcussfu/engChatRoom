@@ -16,8 +16,9 @@ const testHostKey = "s3cret"
 
 // hostRig is a room with a host key, an HTTP server, and a URL to dial.
 type hostRig struct {
-	ctx context.Context
-	url string
+	ctx  context.Context
+	url  string
+	room *Room // set by guideRig; lets a test configure the room after building it
 }
 
 func newHostRig(t *testing.T, key string) hostRig {

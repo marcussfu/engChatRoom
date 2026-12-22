@@ -74,6 +74,10 @@ func (b *OllamaBrain) chat(ctx context.Context, msgs []Message) (string, error) 
 	if maxTokens <= 0 {
 		maxTokens = 120
 	}
+	longTokens, long := longOutput(ctx)
+	if long {
+		maxTokens = longTokens
+	}
 	req := ollamaRequest{
 		Model:    b.Model,
 		Messages: make([]ollamaMessage, len(msgs)),
@@ -117,6 +121,9 @@ func (b *OllamaBrain) chat(ctx context.Context, msgs []Message) (string, error) 
 		return "", fmt.Errorf("ollama: HTTP %d: %s", resp.StatusCode, out.Error)
 	}
 	text := CleanReply(out.Message.Content, out.DoneReason == "length")
+	if long {
+		text = cleanLong(out.Message.Content)
+	}
 	if text == "" {
 		return "", errors.New("ollama: empty reply")
 	}

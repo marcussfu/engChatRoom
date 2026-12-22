@@ -10,6 +10,7 @@ export interface NetHandlers {
   onChat?: (msg: Extract<ServerMsg, { t: "chat" }>) => void;
   onSession?: (msg: Extract<ServerMsg, { t: "session" }>) => void;
   onHostResult?: (msg: Extract<ServerMsg, { t: "hostResult" }>) => void;
+  onHostTopics?: (msg: Extract<ServerMsg, { t: "hostTopics" }>) => void;
   onEmote?: (msg: Extract<ServerMsg, { t: "emote" }>) => void;
   onAiPartner?: (msg: Extract<ServerMsg, { t: "aiPartner" }>) => void;
   onAiSay?: (msg: Extract<ServerMsg, { t: "aiSay" }>) => void;
@@ -87,6 +88,9 @@ export class Net {
           break;
         case "hostResult":
           this.h.onHostResult?.(msg);
+          break;
+        case "hostTopics":
+          this.h.onHostTopics?.(msg);
           break;
         case "emote":
           this.h.onEmote?.(msg);

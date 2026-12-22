@@ -9,6 +9,7 @@ import (
 	mrand "math/rand"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -63,6 +64,9 @@ type Room struct {
 	topicMu   sync.Mutex
 	lastTopic string
 	host      hostTracker
+
+	// writingTopics is set while the AI writes topic cards for a host (host.go).
+	writingTopics atomic.Bool
 
 	mu       sync.RWMutex
 	clients  map[*Client]struct{}

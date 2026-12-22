@@ -1,6 +1,10 @@
 import { useState } from "react";
 import type { Game } from "../engine/Game";
-import type { SessionState } from "../net/types";
+import type { AiLevel, SessionState } from "../net/types";
+import { AI_LEVELS, toAiLevel } from "./aiLevel";
+
+/** The server writes at most this many topic cards per request (ai.MaxTopicCards). */
+const MAX_AI_TOPICS = 8;
 
 const KEY_STORAGE = "engchatroom.hostKey";
 
@@ -29,6 +33,10 @@ export function HostConsole({ game, session, result }: HostConsoleProps) {
   const [minutes, setMinutes] = useState(15);
   const [topicsText, setTopicsText] = useState("");
   const [aiHost, setAiHost] = useState(true);
+  const [topicLevel, setTopicLevel] = useState<AiLevel>("intermediate");
+  const [theme, setTheme] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [topicNote, setTopicNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const running = session?.active === true;
 
@@ -38,6 +46,23 @@ export function HostConsole({ game, session, result }: HostConsoleProps) {
       localStorage.setItem(KEY_STORAGE, k);
     } catch {
       /* private mode etc. — the key just isn't remembered */
+    }
+  };
+
+  const aiCount = Math.max(1, Math.min(rounds || 1, MAX_AI_TOPICS));
+  const writeTopics = async () => {
+    if (!game || writing) return;
+    setWriting(true);
+    setTopicNote(null);
+    try {
+      const lines = await game.hostTopics(key, topicLevel, theme.trim(), aiCount);
+      // Added after whatever the host already typed, so nothing is lost.
+      setTopicsText((prev) => [prev.trim(), ...lines].filter(Boolean).join("\n"));
+      setTopicNote({ ok: true, text: `✨ 加了 ${lines.length} 個話題，可以直接改或刪掉不要的行` });
+    } catch (e) {
+      setTopicNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setWriting(false);
     }
   };
 
@@ -136,6 +161,29 @@ export function HostConsole({ game, session, result }: HostConsoleProps) {
               onChange={(e) => setTopicsText(e.target.value)}
             />
           </label>
+          <div className="host__ai">
+            <div className="host__aiRow">
+              <select value={topicLevel} onChange={(e) => setTopicLevel(toAiLevel(e.target.value))} aria-label="話題程度">
+                {AI_LEVELS.map((l) => (
+                  <option key={l.value} value={l.value}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                value={theme}
+                maxLength={100}
+                placeholder="主題（可空白），例如 travel、school life"
+                onChange={(e) => setTheme(e.target.value)}
+              />
+            </div>
+            <button className="hud__btn" onClick={() => void writeTopics()} disabled={writing || !game}>
+              {writing ? "AI 正在寫話題…" : `✨ AI 產生 ${aiCount} 個話題`}
+            </button>
+            {topicNote && (
+              <div className={`host__result${topicNote.ok ? "" : " host__result--error"}`}>{topicNote.text}</div>
+            )}
+          </div>
           <label className="host__check">
             <input type="checkbox" checked={aiHost} onChange={(e) => setAiHost(e.target.checked)} />
             <span>🎙 AI 主持人：用英文宣布開場、每輪話題與換桌、剩 2 分鐘提醒（每輪 5 分鐘以上才有）、結束致謝</span>

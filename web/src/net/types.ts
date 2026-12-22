@@ -103,6 +103,13 @@ export interface SessionMsg {
 
 /** Answer to a host command; only the sender receives it. `ok` is omitted by
  * the server when false, so treat "no ok" as failure and read `error`. */
+/** AI-written topic cards for the host who asked, as topics-box lines. */
+export interface HostTopicsMsg {
+  t: "hostTopics";
+  lines?: string[];
+  error?: string;
+}
+
 export interface HostResultMsg {
   t: "hostResult";
   ok?: boolean;
@@ -171,6 +178,7 @@ export interface GuideMsg {
 
 export type ServerMsg =
   | GuideMsg
+  | HostTopicsMsg
   | WelcomeMsg
   | DmMsg
   | SnapshotMsg
@@ -223,7 +231,9 @@ export type HostMsg =
   | { t: "host"; action: "next" | "end"; key: string }
   | { t: "host"; action: "extend"; key: string; seconds: number }
   /** index 1-3 features that TOPIC board on the wall's big board; 0 clears it. */
-  | { t: "host"; action: "feature"; key: string; index: number };
+  | { t: "host"; action: "feature"; key: string; index: number }
+  /** Ask the AI for `rounds` topic cards (max 8) at `level`, about `body` (optional theme). */
+  | { t: "host"; action: "topics"; key: string; level: AiLevel; body: string; rounds: number };
 
 /** The learner's English level; the AI partner talks to match it (M4). */
 export type AiLevel = "beginner" | "intermediate" | "advanced";

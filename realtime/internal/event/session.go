@@ -33,7 +33,9 @@ const (
 	// maxTopicLineRunes caps a raw host-typed line (before "|"-delimited rich
 	// content is split apart) — generous, since a rich line packs a title,
 	// an article, and several questions onto one line (see parseTopicLine).
-	maxTopicLineRunes = 800
+	// 1100 also fits the longest AI-written card (internal/ai topics.go:
+	// 100 + 300 + 4×150 runes plus separators).
+	maxTopicLineRunes = 1100
 	maxTitleRunes     = 100
 	maxArticleRunes   = 400
 	maxQuestionRunes  = 150
