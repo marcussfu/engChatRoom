@@ -71,9 +71,15 @@ type Room struct {
 	mu       sync.RWMutex
 	clients  map[*Client]struct{}
 	partners map[string]*partner // AI partners, keyed by owner's player id
-	rng      *mrand.Rand         // persona draws; guarded by mu
-	colorSeq int
-	dirty    bool // state changed since the last broadcast
+	// lastPartner is each owner's most recent partner after it left, so they
+	// can still ask for feedback on that chat (feedback.go). Dropped when the
+	// owner disconnects.
+	lastPartner map[string]*partner
+	// feedbackBusy marks owners whose feedback report is being written.
+	feedbackBusy map[string]bool
+	rng          *mrand.Rand // persona draws; guarded by mu
+	colorSeq     int
+	dirty        bool // state changed since the last broadcast
 }
 
 func NewRoom(tickRate int) *Room {
@@ -84,9 +90,12 @@ func NewRoom(tickRate int) *Room {
 		tickRate: tickRate,
 		clients:  make(map[*Client]struct{}),
 		partners: make(map[string]*partner),
-		rng:      mrand.New(mrand.NewSource(time.Now().UnixNano())),
-		session:  &event.Session{},
-		brain:    ai.EchoBrain{},
+
+		lastPartner:  make(map[string]*partner),
+		feedbackBusy: make(map[string]bool),
+		rng:          mrand.New(mrand.NewSource(time.Now().UnixNano())),
+		session:      &event.Session{},
+		brain:        ai.EchoBrain{},
 
 		brainTimeout:  defaultBrainTimeout,
 		partnerIdle:   defaultPartnerIdle,
@@ -324,6 +333,9 @@ func (r *Room) ServeWS(w http.ResponseWriter, req *http.Request) {
 	r.remove(client)
 	r.broadcastCtl(protocol.ServerMsg{T: "leave", ID: id})
 	r.removePartner(id, nil) // a partner leaves with its owner
+	r.mu.Lock()
+	delete(r.lastPartner, id) // nobody left to ask for feedback on it
+	r.mu.Unlock()
 	conn.Close(websocket.StatusNormalClosure, "")
 	log.Printf("leave %s (%d online)", id, r.count())
 }

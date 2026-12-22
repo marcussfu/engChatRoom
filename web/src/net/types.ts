@@ -103,6 +103,34 @@ export interface SessionMsg {
 
 /** Answer to a host command; only the sender receives it. `ok` is omitted by
  * the server when false, so treat "no ok" as failure and read `error`. */
+/** One sentence the learner said, a better version, and why (in Chinese). */
+export interface Correction {
+  said: string;
+  better: string;
+  why: string;
+}
+
+/** An English phrase or word with its meaning in Chinese. */
+export interface Gloss {
+  text: string;
+  meaning: string;
+}
+
+/** The after-chat feedback report (protocol.Feedback). Lists may be empty or absent. */
+export interface Feedback {
+  summary: string;
+  corrections?: Correction[] | null;
+  phrases?: Gloss[] | null;
+  vocabulary?: Gloss[] | null;
+  tip: string;
+}
+
+export interface AiFeedbackMsg {
+  t: "aiFeedback";
+  feedback?: Feedback;
+  error?: string;
+}
+
 /** AI-written topic cards for the host who asked, as topics-box lines. */
 export interface HostTopicsMsg {
   t: "hostTopics";
@@ -178,6 +206,7 @@ export interface GuideMsg {
 
 export type ServerMsg =
   | GuideMsg
+  | AiFeedbackMsg
   | HostTopicsMsg
   | WelcomeMsg
   | DmMsg
@@ -245,7 +274,9 @@ export type AiMsg =
   | { t: "ai"; action: "summon"; seatId: string; x: number; z: number; yaw: number; level: AiLevel }
   | { t: "ai"; action: "say"; body: string }
   | { t: "ai"; action: "level"; level: AiLevel }
-  | { t: "ai"; action: "dismiss" };
+  | { t: "ai"; action: "dismiss" }
+  /** A feedback report on the chat with the current (or just-departed) partner. */
+  | { t: "ai"; action: "feedback" };
 
 export interface SendDmMsg {
   t: "dm";

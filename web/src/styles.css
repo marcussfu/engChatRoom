@@ -1052,6 +1052,7 @@ body,
 .conv__extra {
   display: flex;
   justify-content: center;
+  gap: 8px;
   margin: -4px 12px 12px;
 }
 .conv__secondary {
@@ -1269,4 +1270,81 @@ body,
 }
 .host__aiRow input {
   flex: 1;
+}
+
+/* The after-chat feedback report (ui/FeedbackCard.tsx), inside a .lightbox. */
+.fb__card {
+  width: min(640px, 100%);
+  max-height: 88vh;
+}
+.fb__summary {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.fb__h {
+  margin: 16px 0 8px;
+  font-size: 15px;
+  color: #ffd76a;
+}
+.fb__none {
+  margin: 0;
+  opacity: 0.8;
+}
+.fb__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fb__fix {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.fb__said {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 120, 110, 0.8);
+  opacity: 0.75;
+}
+.fb__better {
+  color: #9fe6a6;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.fb__why {
+  font-size: 13px;
+  opacity: 0.8;
+  margin-top: 4px;
+}
+.fb__gloss {
+  display: flex;
+  flex-direction: column;
+}
+.fb__en {
+  font-weight: 600;
+}
+.fb__zh {
+  font-size: 13px;
+  opacity: 0.8;
+}
+.fb__words {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 6px 14px;
+}
+.fb__tip {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 215, 106, 0.12);
+  line-height: 1.5;
+}
+.conv__secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

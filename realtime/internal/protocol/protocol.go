@@ -137,6 +137,29 @@ type TopicCard struct {
 	EmbedURL  string   `json:"embedUrl,omitempty"`
 }
 
+// Feedback is the after-chat report on a learner's AI partner conversation
+// (docs/PLAN.md §8.4). Explanations and meanings are in Traditional Chinese.
+type Feedback struct {
+	Summary     string       `json:"summary"`
+	Corrections []Correction `json:"corrections"`
+	Phrases     []Gloss      `json:"phrases"`
+	Vocabulary  []Gloss      `json:"vocabulary"`
+	Tip         string       `json:"tip"`
+}
+
+// Correction is one of the learner's sentences, a better version, and why.
+type Correction struct {
+	Said   string `json:"said"`
+	Better string `json:"better"`
+	Why    string `json:"why"`
+}
+
+// Gloss is an English phrase or word with its meaning.
+type Gloss struct {
+	Text    string `json:"text"`
+	Meaning string `json:"meaning"`
+}
+
 // GuideRule is one line of the entrance guide's rules card: Chinese for a
 // beginner who needs it, English alongside (and what the guide's AI knows).
 type GuideRule struct {
@@ -186,6 +209,9 @@ type PlayerState struct {
 //	                                            or you were away from it too long)
 //	{"t":"aiPartner","error":"that seat is taken"}
 //	{"t":"aiSay","id":"cd34","name":"Emma","body":"Hi! I'm Emma…","ts":1234567890123}
+//	{"t":"aiFeedback","feedback":{"summary":"…","corrections":[…],…}}  /  {"t":"aiFeedback","error":"…"}
+//	                                           (answer to {"t":"ai","action":"feedback"}: a report on
+//	                                            the chat with your current or just-departed partner)
 //
 // A private message goes to its recipient and is echoed back to its sender
 // (id/name = sender, to = recipient); a failed send tells the sender only:
@@ -222,6 +248,8 @@ type ServerMsg struct {
 
 	// Rules is the entrance guide's rules card ("guide" only).
 	Rules []GuideRule `json:"rules,omitempty"`
+	// Feedback is the after-chat report ("aiFeedback" only, to the owner who asked).
+	Feedback *Feedback `json:"feedback,omitempty"`
 	// Lines are AI-written topic cards in the host console's topic syntax
 	// ("hostTopics" only, to the host who asked).
 	Lines []string `json:"lines,omitempty"`

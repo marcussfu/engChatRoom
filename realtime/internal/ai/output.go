@@ -18,6 +18,19 @@ func WithLongOutput(ctx context.Context, maxTokens int) context.Context {
 	return context.WithValue(ctx, longKey{}, maxTokens)
 }
 
+type jsonKey struct{}
+
+// WithJSON asks the model to answer with one JSON object (Gemini's
+// responseMimeType, Ollama's format) — use with WithLongOutput.
+func WithJSON(ctx context.Context) context.Context {
+	return context.WithValue(ctx, jsonKey{}, true)
+}
+
+func wantsJSON(ctx context.Context) bool {
+	v, _ := ctx.Value(jsonKey{}).(bool)
+	return v
+}
+
 // longOutput reports the long-output token cap set on ctx, if any.
 func longOutput(ctx context.Context) (int, bool) {
 	n, ok := ctx.Value(longKey{}).(int)

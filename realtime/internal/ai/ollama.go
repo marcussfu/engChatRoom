@@ -61,6 +61,8 @@ type ollamaRequest struct {
 	Messages []ollamaMessage `json:"messages"`
 	Stream   bool            `json:"stream"`
 	Options  ollamaOptions   `json:"options"`
+	// Format "json" makes the model answer in JSON (WithJSON).
+	Format string `json:"format,omitempty"`
 }
 
 type ollamaResponse struct {
@@ -86,6 +88,9 @@ func (b *OllamaBrain) chat(ctx context.Context, msgs []Message) (string, error) 
 	}
 	for i, m := range msgs {
 		req.Messages[i] = ollamaMessage{Role: string(m.Role), Content: m.Content}
+	}
+	if wantsJSON(ctx) {
+		req.Format = "json"
 	}
 	body, err := json.Marshal(req)
 	if err != nil {

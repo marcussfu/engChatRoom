@@ -204,6 +204,17 @@ whenever Gemini fails. That covers a used-up quota, a network failure, a bad key
 30 seconds. After a quota error, Ollama handles every reply for the next 60 seconds without retrying
 Gemini first. The server log prints `ai fallback: ...` whenever it switches.
 
+### Feedback report
+
+In the AI partner conversation, press **📝 回饋報告** (next to 👋, or after the partner has left —
+its chat stays in the sidebar until you summon a new one). A "teacher" prompt reads your lines and
+returns a report: a short summary, **sentences to fix** (what you said → a better version, why in
+Chinese), useful phrases and vocabulary with Chinese meanings, and a tip. Only your own lines are
+corrected, only sentences you actually said, and nothing is invented when there's nothing to fix.
+Private to you. Gemini answers in a few seconds and is very good; the small local model
+(llama3.2:1b) usually can't produce a usable report — you'll see "try again". Gemini's free tier
+sometimes answers 503 ("high demand") for a moment: then the fallback tries Ollama, so just retry.
+
 ### Member list / conversations / private messages
 
 Two sidebars, both opened from the bottom bar:

@@ -3,7 +3,7 @@ import { Game } from "./engine/Game";
 import type { PlayerProfile } from "./engine/profile";
 import type { MediaStatus } from "./media/livekit";
 import type { ConnStatus } from "./net/socket";
-import { AI_HOST_ID, type AiLevel, type GuideRule, type PlayerStatus, type SessionState, type TopicCard } from "./net/types";
+import { AI_HOST_ID, type AiLevel, type Feedback, type GuideRule, type PlayerStatus, type SessionState, type TopicCard } from "./net/types";
 import { loadAiLevel, saveAiLevel } from "./ui/aiLevel";
 import { BottomBar } from "./ui/BottomBar";
 import { Conversation, type AiLine, type AiPartnerInfo, type ChatEntry } from "./ui/Conversation";
@@ -25,6 +25,7 @@ import { HostCaption, RoundNotice, type Notice } from "./ui/RoundNotice";
 import { SessionPanel } from "./ui/SessionPanel";
 import { TopicLightbox, toEmbeddableUrl } from "./ui/TopicLightbox";
 import { GuideCard, type GuideLine } from "./ui/GuideCard";
+import { FeedbackCard } from "./ui/FeedbackCard";
 
 function guestName(): string {
   const key = "engchatroom.name";
@@ -111,6 +112,13 @@ export function App() {
   const [aiError, setAiError] = useState<string | null>(null);
   // Waiting on the partner's next line (a real model takes seconds — M2).
   const [aiThinking, setAiThinking] = useState(false);
+  // The most recent partner (kept after it leaves, so its chat can still get feedback).
+  const [lastAi, setLastAi] = useState<AiPartnerInfo | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [feedbackWaiting, setFeedbackWaiting] = useState(false);
+  // Gives up on a report that never arrives (an old server ignores the
+  // request; a dropped connection loses the reply). The server's own limit is 60s+.
+  const feedbackTimer = useRef<number | undefined>(undefined);
   // The learner's English level for AI partners (M4), remembered across visits.
   const [aiLevel, setAiLevel] = useState<AiLevel>(loadAiLevel);
 
@@ -246,7 +254,9 @@ export function App() {
         }
         setAiError(null);
         if (m.id) {
-          setAiPartner({ id: m.id, name: m.name ?? "AI", blurb: m.body ?? "" });
+          const info = { id: m.id, name: m.name ?? "AI", blurb: m.body ?? "" };
+          setAiPartner(info);
+          setLastAi(info);
           setAiLines([]);
           setAiUnread(0);
           setAiThinking(true); // its greeting is on the way
@@ -257,10 +267,20 @@ export function App() {
           // It left on its own (M3) — say why; a dismissal needs no notice.
           const who = m.name ?? "AI 夥伴";
           if (m.body === "farewell") {
-            showNotice({ title: `👋 ${who} 離開了`, body: "你們互相道別了。想再聊可以重新呼叫 AI 夥伴。" });
+            showNotice({ title: `👋 ${who} 離開了`, body: "你們互相道別了。想知道哪裡能說得更好，打開 AI 對話按 📝 回饋報告。" });
           } else if (m.body === "idle") {
             showNotice({ title: `👋 ${who} 先走了`, body: "你離開座位一段時間沒跟它說話，它就把位子讓出來了。" });
           }
+        }
+      },
+      onAiFeedback: (m) => {
+        window.clearTimeout(feedbackTimer.current);
+        setFeedbackWaiting(false);
+        if (m.feedback) {
+          setAiError(null);
+          setFeedback(m.feedback);
+        } else {
+          setAiError(m.error ?? "回饋報告失敗，請再試一次");
         }
       },
       onAiSay: (m) => {
@@ -429,6 +449,18 @@ export function App() {
           gameRef.current?.sayToAiPartner(body);
         }}
         onAiDismiss={() => gameRef.current?.dismissAiPartner()}
+        lastAi={lastAi ? { ...lastAi, color: lastAi.color ?? aiColor } : null}
+        feedbackWaiting={feedbackWaiting}
+        onFeedback={() => {
+          setAiError(null);
+          setFeedbackWaiting(true);
+          gameRef.current?.requestFeedback();
+          window.clearTimeout(feedbackTimer.current);
+          feedbackTimer.current = window.setTimeout(() => {
+            setFeedbackWaiting(false);
+            setAiError("回饋報告沒有回應——伺服器可能需要重啟，或請再試一次");
+          }, 100_000);
+        }}
       />
       <BottomBar
         game={gameRef.current}
@@ -460,6 +492,7 @@ export function App() {
         hostResult={hostResult}
       />
       <TopicLightbox card={topicCard} onClose={() => setTopicCard(null)} />
+      <FeedbackCard feedback={feedback} onClose={() => setFeedback(null)} />
       <GuideCard
         open={guideOpen}
         onClose={() => setGuideOpen(false)}

@@ -755,6 +755,23 @@
 >   改成 **PCF**（`usePercentageCloserFiltering`、QUALITY_MEDIUM，貼圖 1024→2048），正確比較深度、邊緣仍然柔和。
 >   **下次接續**：(1) 部署＋訪客連結；(2) 對話後回饋報告；
 >   (3) 真角色模型。
+> - 2026-12-22（續二）：**對話後回饋報告（§8.4）**（瀏覽器實測 OK、已 commit）。使用者選先做這個（部署往後）。
+>   - AI 對話側欄：👋 旁邊加「📝 回饋報告」；夥伴離開後側欄**保留剛才的對話**＋同一顆按鈕（`lastAi`，下次呼叫才換掉）。
+>     道別的通知提示可以看回饋。結果用 `FeedbackCard` 燈箱：總結、要改的句子（刪除線 → 綠色更好的說法＋中文原因）、
+>     好用的說法、單字（中文意思）、小建議。錯誤顯示在 AI 對話的錯誤列。
+>   - 協定：`{"t":"ai","action":"feedback"}` → 只回給本人 `{"t":"aiFeedback","feedback":{…}}` 或 `{"error":…}`。
+>     伺服器在 `removePartner` 時把夥伴存到 `r.lastPartner[owner]`（斷線才刪），所以離開後還能要回饋；每人同時一份（`feedbackBusy`）。
+>   - `ai/feedback.go`：「老師」prompt 只改 Learner 的句子、依程度調整、原因與意思用繁中；要 JSON。新增 context 選項
+>     `WithJSON`（Gemini `responseMimeType: application/json`、Ollama `format: json`）＋`WithLongOutput(1800)`。
+>     `ParseFeedback`：容忍 code fence、清長度、去重複；丟掉 said＝better、**不是學生真的說過的句子**（正規化後比對）、
+>     以及**照抄 prompt 樣板的值**（1b 會回「its meaning in Traditional Chinese」）；什麼都不剩就 ErrBadFeedback。
+>   - **實測**：Gemini 6 秒，抓到 4 個錯（like go → like going、go → went、Is very → It's very / was tired、try climb → try climbing），
+>     中文解釋清楚、說法和單字合適（有一個簡體字「词」，小事）。Ollama 1b 只會照抄樣板 → 現在會被擋成「再試一次」。
+>     這幾次 Gemini 常遇到 503 high demand，重試就好；正式要考慮 Gemini 503 時先重試一次再換 Ollama。
+>   - **檢查**：gofmt/vet/go test 全過（新增 ai/feedback_test、game/feedback_test：離開後還能要、沒說話、echo 關閉）；
+>     web typecheck/lint/vitest 72 過。
+>   - 實測時一開始卡在「正在寫回饋…」——沒重啟 `go run`，舊伺服器忽略未知 action。前端加 100 秒逾時，提示可能要重啟伺服器。
+>   **下次接續**：(1) 部署＋訪客連結；(2) 真角色模型。
 
 ## Context（為什麼做這個）
 

@@ -121,6 +121,8 @@ func (r *Room) handleAI(c *Client, msg protocol.ClientMsg) {
 			p.level = ai.ParseLevel(msg.Level)
 			p.mu.Unlock()
 		}
+	case "feedback":
+		r.writeFeedback(c)
 	case "dismiss":
 		if r.removePartner(c.state.ID, nil) {
 			c.trySend(protocol.ServerMsg{T: "aiPartner"})
@@ -362,6 +364,7 @@ func (r *Room) removePartner(ownerID string, want *partner) bool {
 	}
 	if p != nil {
 		delete(r.partners, ownerID)
+		r.lastPartner[ownerID] = p // its chat can still get feedback
 		r.dirty = true
 	}
 	r.mu.Unlock()

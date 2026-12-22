@@ -75,6 +75,10 @@ interface ConversationProps {
   onAiLevel: (level: AiLevel) => void;
   onAiSend: (body: string) => void;
   onAiDismiss: () => void;
+  /** The partner that just left, while its chat is still shown (null once a new one comes). */
+  lastAi: AiPartnerInfo | null;
+  onFeedback: () => void;
+  feedbackWaiting: boolean;
 }
 
 /** The right sidebar: the one conversation you're looking at — the room's
@@ -140,10 +144,31 @@ export function Conversation(props: ConversationProps) {
       }
       composer = { placeholder: `Say something to ${ai.name}…`, send: props.onAiSend, waiting: props.aiThinking };
       extra = (
-        <button className="conv__secondary" onClick={props.onAiDismiss}>
-          👋 結束對話
-        </button>
+        <>
+          <FeedbackButton {...props} />
+          <button className="conv__secondary" onClick={props.onAiDismiss}>
+            👋 結束對話
+          </button>
+        </>
       );
+    } else if (props.lastAi && props.aiLines.some((l) => l.fromMe)) {
+      // The partner left, but its chat stays here so you can get feedback on it.
+      const last = props.lastAi;
+      intro = (
+        <div className="conv__intro">
+          {last.name} 已經離開了。這是你們剛才的對話——想知道哪裡可以說得更好，按下面的 📝 回饋報告。
+          <br />
+          想再聊，坐下後按工具列的 🤖 呼叫 AI 夥伴。
+        </div>
+      );
+      lines = props.aiLines.map((l, i) => ({
+        key: String(i),
+        who: l.fromMe ? props.myName : last.name,
+        mine: l.fromMe,
+        text: l.text,
+        ts: l.ts,
+      }));
+      extra = <FeedbackButton {...props} />;
     } else {
       intro = <div className="conv__intro">坐到座位上，再按工具列的 🤖 呼叫一位 AI 夥伴。</div>;
     }
@@ -262,6 +287,20 @@ function Thread({ intro, lines }: { intro: ReactNode; lines: Line[] }) {
         );
       })}
     </div>
+  );
+}
+
+function FeedbackButton({ aiLines, onFeedback, feedbackWaiting }: ConversationProps) {
+  const said = aiLines.some((l) => l.fromMe);
+  return (
+    <button
+      className="conv__secondary"
+      onClick={onFeedback}
+      disabled={!said || feedbackWaiting}
+      title={said ? "AI 老師看你剛才說的英文：要修改的句子、好用的說法、單字" : "先跟 AI 夥伴說幾句話"}
+    >
+      {feedbackWaiting ? "📝 正在寫回饋…" : "📝 回饋報告"}
+    </button>
   );
 }
 

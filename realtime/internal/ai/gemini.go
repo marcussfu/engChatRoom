@@ -80,6 +80,8 @@ type geminiThinkingConfig struct {
 type geminiGenerationConfig struct {
 	MaxOutputTokens int                   `json:"maxOutputTokens"`
 	ThinkingConfig  *geminiThinkingConfig `json:"thinkingConfig,omitempty"`
+	// ResponseMimeType "application/json" makes the model answer in JSON (WithJSON).
+	ResponseMimeType string `json:"responseMimeType,omitempty"`
 }
 
 type geminiRequest struct {
@@ -133,7 +135,11 @@ func (b *GeminiBrain) geminiRequestFor(msgs []Message, longTokens int) geminiReq
 
 func (b *GeminiBrain) generate(ctx context.Context, msgs []Message) (string, error) {
 	longTokens, long := longOutput(ctx)
-	body, err := json.Marshal(b.geminiRequestFor(msgs, longTokens))
+	greq := b.geminiRequestFor(msgs, longTokens)
+	if wantsJSON(ctx) {
+		greq.GenerationConfig.ResponseMimeType = "application/json"
+	}
+	body, err := json.Marshal(greq)
 	if err != nil {
 		return "", err
 	}

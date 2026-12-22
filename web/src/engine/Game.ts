@@ -12,7 +12,7 @@ import "@babylonjs/core/Culling/ray"; // enables scene.pick for click-to-move
 import { Media, type MediaStatus } from "../media/livekit";
 import { Net, resolveRealtimeUrl, type ConnStatus } from "../net/socket";
 import { fetchLiveKitToken } from "../net/tokenClient";
-import type { AiLevel, AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, GuideMsg, PlayerStatus, SessionState, TopicCard } from "../net/types";
+import type { AiFeedbackMsg, AiLevel, AiPartnerMsg, AiSayMsg, Anim, ChatMsg, DmMsg, EmoteKind, GuideMsg, PlayerStatus, SessionState, TopicCard } from "../net/types";
 import { pickPartnerSeat } from "./aiSeat";
 import { buildProfile, type PlayerProfile } from "./profile";
 import { CameraRig } from "./cameraRig";
@@ -104,6 +104,8 @@ export interface GameOptions {
   onTopicBoardClick?: (card: TopicCard) => void;
   /** The rules guide at the entrance was clicked (entrance.ts). */
   onGuideClick?: () => void;
+  /** Our feedback report (or why there isn't one). */
+  onAiFeedback?: (msg: AiFeedbackMsg) => void;
   /** The guide's rules card, an answer to our question, or an error. */
   onGuide?: (msg: GuideMsg) => void;
   /** Our AI partner arrived, left, or a request about it failed (see AiPartnerMsg). */
@@ -316,6 +318,7 @@ export class Game {
         },
         onDm: (m) => this.opts.onDm?.(m),
         onGuide: (m) => this.opts.onGuide?.(m),
+        onAiFeedback: (m) => this.opts.onAiFeedback?.(m),
       },
       this.wsUrl,
     );
@@ -564,6 +567,11 @@ export class Game {
 
   dismissAiPartner(): void {
     this.net.sendAi({ t: "ai", action: "dismiss" });
+  }
+
+  /** Ask for a feedback report on our AI chat; it arrives via onAiFeedback. */
+  requestFeedback(): void {
+    this.net.sendAi({ t: "ai", action: "feedback" });
   }
 
   /** Ask the entrance guide for its rules card; it arrives via onGuide. */
