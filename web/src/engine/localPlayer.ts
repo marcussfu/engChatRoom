@@ -1,6 +1,7 @@
 import { Vector3, type Scene, type ShadowGenerator } from "@babylonjs/core";
 import type { Anim } from "../net/types";
-import { AVATAR_RADIUS, EYE_HEIGHT, createAvatar, setAvatarColor } from "./avatar";
+import { AVATAR_RADIUS, EYE_HEIGHT, createAvatar, type AvatarHandle } from "./avatar";
+import type { CharacterName } from "./characters";
 import type { SeatMarker, TableMarker } from "./environment";
 import { clampToRects, SPAWN, walkableRects } from "./layout";
 import { shortestAngle } from "./mathUtils";
@@ -18,7 +19,8 @@ const LEFT_KEYS = new Set(["KeyA", "ArrowLeft"]);
 const RIGHT_KEYS = new Set(["KeyD", "ArrowRight"]);
 
 export class LocalPlayer {
-  readonly root: ReturnType<typeof createAvatar>;
+  readonly avatar: AvatarHandle;
+  readonly root: AvatarHandle["root"];
 
   private readonly keys = new Set<string>();
   /** Remaining waypoints to walk through, in order — a direct click-to-move
@@ -38,7 +40,8 @@ export class LocalPlayer {
     color: string,
     shadows?: ShadowGenerator,
   ) {
-    this.root = createAvatar(scene, color, shadows);
+    this.avatar = createAvatar(scene, color, shadows);
+    this.root = this.avatar.root;
     this.root.position.set(SPAWN.x, 0, SPAWN.z);
     this.yaw = -Math.PI / 2; // face west: down the walkway, toward the door
     this.root.rotation.y = this.yaw;
@@ -90,16 +93,21 @@ export class LocalPlayer {
 
   standUp(): void {
     this.seat = null;
+    this.avatar.setPose("idle");
   }
 
   setBodyVisible(visible: boolean): void {
     if (visible === this.bodyVisible) return;
     this.bodyVisible = visible;
-    for (const m of this.root.getChildMeshes()) m.isVisible = visible;
+    this.avatar.setVisible(visible);
   }
 
   recolor(color: string): void {
-    setAvatarColor(this.root, color);
+    this.avatar.setColor(color);
+  }
+
+  setCharacter(name: CharacterName): void {
+    this.avatar.setCharacter(name);
   }
 
   /**
@@ -186,6 +194,7 @@ export class LocalPlayer {
     this.root.rotation.y = this.yaw;
 
     this.anim = moving ? "walk" : "idle";
+    this.avatar.setPose(this.anim);
 
     const posChanged = Vector3.DistanceSquared(prev, this.root.position) > MOVE_EPS;
     return posChanged || yawChanged;
@@ -198,6 +207,7 @@ export class LocalPlayer {
     this.yaw = seat.yaw;
     this.root.rotation.y = this.yaw;
     this.anim = "idle";
+    this.avatar.setPose("sit");
   }
 
   private resolveCollisions(pos: Vector3, exemptTable?: number): void {

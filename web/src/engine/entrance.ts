@@ -8,6 +8,7 @@ import {
   type ShadowGenerator,
 } from "@babylonjs/core";
 import { AVATAR_HEIGHT, createAvatar } from "./avatar";
+import { GUIDE_CHARACTER } from "./characters";
 import { DOOR_H, DOOR_HALF_W, ENTRANCE, ROOM_HALF_X, SPAWN, WALL_T } from "./layout";
 
 // The entrance outside the cafe's east door (docs/PLAN.md 2026-12-21, after
@@ -265,20 +266,14 @@ function buildTrees(scene: Scene, shadows: ShadowGenerator): void {
 /** The rules guide: an avatar with a cap and a name tag, standing by the
  * door, facing arrivals. Every mesh is named GUIDE_MESH so it clicks as one. */
 function buildGuide(scene: Scene, shadows: ShadowGenerator): GuideHandle {
-  const root = createAvatar(scene, "#f2a93b", shadows);
+  // The worker character already wears a hard hat. Its meshes arrive later
+  // (the model loads async), so they're named GUIDE_MESH as they're added.
+  const { root } = createAvatar(scene, "#f2a93b", shadows, {
+    character: GUIDE_CHARACTER,
+    meshName: GUIDE_MESH,
+  });
   root.position.set(GUIDE_POS.x, 0, GUIDE_POS.z);
   root.rotation.y = Math.PI / 2 - 0.35; // facing east, turned a little toward the walkway's middle
-
-  const capMat = new StandardMaterial("guideCap", scene);
-  capMat.diffuseColor = new Color3(0.15, 0.32, 0.6);
-  const cap = MeshBuilder.CreateCylinder("guideCap", { diameter: 0.5, height: 0.16, tessellation: 16 }, scene);
-  cap.material = capMat;
-  cap.position.y = AVATAR_HEIGHT - 0.02;
-  cap.parent = root;
-  const brim = MeshBuilder.CreateBox("guideCap", { width: 0.4, height: 0.03, depth: 0.26 }, scene);
-  brim.material = capMat;
-  brim.position.set(0, AVATAR_HEIGHT - 0.08, 0.3);
-  brim.parent = root;
 
   const tagW = 1.15;
   const tagH = 0.25;
@@ -314,7 +309,8 @@ function buildGuide(scene: Scene, shadows: ShadowGenerator): GuideHandle {
   bubble.position.y = AVATAR_HEIGHT + 0.95;
   bubble.setEnabled(false);
 
-  for (const m of root.getChildMeshes()) m.name = GUIDE_MESH;
+  tag.name = GUIDE_MESH;
+  bubble.name = GUIDE_MESH;
   tag.isPickable = true;
   return { showGreeting: (on) => bubble.setEnabled(on) };
 }

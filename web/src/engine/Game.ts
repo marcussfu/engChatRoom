@@ -22,6 +22,8 @@ import { boundsOf, insideAny, walkableRects } from "./layout";
 import { FADED_ALPHA, segmentHitsBox, stepAlpha } from "./wallFade";
 import { homographyToCssMatrix3d, solveHomography, type Point } from "./homography";
 import { LocalPlayer } from "./localPlayer";
+import { onAvatarsChanged } from "./avatar";
+import { characterFor } from "./characters";
 import { buildNavMesh, type NavMesh2D } from "./navmesh";
 import { RemotePlayers } from "./remotePlayers";
 import { rotationTarget } from "./rotation";
@@ -195,6 +197,8 @@ export class Game {
       powerPreference: "high-performance",
     });
     this.scene = new Scene(this.engine);
+    // Avatar models load (and one-off clips end) on their own schedule.
+    onAvatarsChanged(this.scene, () => this.bump());
 
     const env = buildEnvironment(this.scene);
     this.rig = new CameraRig(this.scene, canvas);
@@ -256,6 +260,7 @@ export class Game {
           this.selfId = id;
           this.remotes.setSelfId(id);
           this.local.recolor(color);
+          this.local.setCharacter(characterFor(id));
           this.opts.onSelfId?.(id);
           // Tell the server where we spawned right away — otherwise our
           // authoritative state stays at the world origin until we first move,
@@ -526,6 +531,7 @@ export class Game {
   sendEmote(emote: EmoteKind): void {
     this.net.sendEmote(emote);
     this.remotes.spawnEmoteAt(new Vector3(this.local.x, 0, this.local.z), emote);
+    this.local.avatar.cheer();
     this.bump();
   }
 

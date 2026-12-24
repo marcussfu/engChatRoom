@@ -1,0 +1,5 @@
+Avatar models: "Mini Characters" (2.0) by Kenney — https://kenney.nl/assets/mini-characters
+License: Creative Commons Zero (CC0) — http://creativecommons.org/publicdomain/zero/1.0/
+
+These are slimmed copies (only the clips the cafe plays), made by
+web/scripts/build-characters.mjs from the pack's "Models/GLB format" folder.

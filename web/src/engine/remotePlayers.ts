@@ -13,7 +13,8 @@ import {
 } from "@babylonjs/core";
 import type { EmoteKind, PlayerState, PlayerStatus } from "../net/types";
 import type { VideoSource } from "../media/livekit";
-import { AVATAR_HEIGHT, createAvatar } from "./avatar";
+import { AVATAR_HEIGHT, createAvatar, type AvatarHandle } from "./avatar";
+import { AI_CHARACTER, characterFor } from "./characters";
 import { dampFactor, shortestAngle } from "./mathUtils";
 import { wrapText } from "./textWrap";
 
@@ -156,10 +157,15 @@ const VIDEO_PLANE_WIDTH = 0.9;
 const VIDEO_PLANE_HEIGHT = 0.68; // ~4:3, a reasonable webcam/screen default
 const VIDEO_PLANE_Y = AVATAR_HEIGHT + 0.35;
 
+/** Squared distance (m²) from where the server says a remote is beyond which
+ * it's drawn walking, even if its last state already said "idle". */
+const WALK_EPS = 0.05 * 0.05;
+
 interface Remote {
   /** The latest snapshot entry — what the profile card shows. */
   state: PlayerState;
   node: TransformNode;
+  avatar: AvatarHandle;
   tx: number;
   tz: number;
   tyaw: number;
@@ -391,7 +397,9 @@ export class RemotePlayers {
    * it arriving just after they left). */
   spawnEmote(id: string, emote: EmoteKind): void {
     const r = this.map.get(id);
-    if (r) this.spawnEmoteAt(r.node.position, emote);
+    if (!r) return;
+    this.spawnEmoteAt(r.node.position, emote);
+    r.avatar.cheer();
   }
 
   /** Same as spawnEmote, but at a world position rather than a tracked remote —
@@ -414,11 +422,15 @@ export class RemotePlayers {
 
       let r = this.map.get(p.id);
       if (!r) {
-        const node = createAvatar(this.scene, p.color, this.shadows, { ai: p.ai });
+        const avatar = createAvatar(this.scene, p.color, this.shadows, {
+          ai: p.ai,
+          character: p.ai ? AI_CHARACTER : characterFor(p.id),
+        });
+        const node = avatar.root;
         node.position.set(p.x, 0, p.z);
         node.rotation.y = p.yaw;
         r = {
-          state: p, node, tx: p.x, tz: p.z, tyaw: p.yaw, dyaw: p.yaw, seatId: p.seatId,
+          state: p, node, avatar, tx: p.x, tz: p.z, tyaw: p.yaw, dyaw: p.yaw, seatId: p.seatId,
           status: p.status, raisedHand: p.raisedHand, ai: p.ai,
         };
         this.map.set(p.id, r);
@@ -484,6 +496,10 @@ export class RemotePlayers {
       if (Vector3.DistanceSquared(p, new Vector3(nx, 0, nz)) > SETTLE_EPS) moving = true;
       p.x = nx;
       p.z = nz;
+      // Pose: seated once settled on a seat; walking while the server says so
+      // or we're still catching up to where it says they are.
+      const far = (r.tx - nx) ** 2 + (r.tz - nz) ** 2 > WALK_EPS;
+      r.avatar.setPose(r.seatId && !far ? "sit" : r.state.anim === "walk" || far ? "walk" : "idle");
 
       const delta = shortestAngle(r.dyaw, r.tyaw);
       if (Math.abs(delta) > 1e-3) {

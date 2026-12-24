@@ -23,4 +23,11 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Node build scripts (e.g. scripts/build-characters.mjs).
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { process: "readonly", console: "readonly" },
+    },
+  },
 );

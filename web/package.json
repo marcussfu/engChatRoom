@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@babylonjs/core": "^8.6.1",
+    "@babylonjs/loaders": "^8.6.1",
     "@babylonjs/procedural-textures": "^8.6.1",
     "livekit-client": "^2.22.3",
     "lucide-react": "^1.94.0",
@@ -22,6 +23,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.14.0",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",

@@ -788,6 +788,25 @@
 >     建出 web service `engchatroom`，Docker build 第一次就過，`*.onrender.com` 網址實測 OK。`autoDeploy: true`：
 >     之後每次 push main 都會自動重新部署（連只改文件也會，免費方案 build 幾分鐘，部署中房間會斷一下）。
 >   **下次接續**：(1) 真角色模型；之後：帳號登入、AI 語音、白板、成員名單小調整；正式給真人用前把 Gemini 換付費 key。
+> - 2026-12-24（續）：**真角色模型（階段 A）**（瀏覽器實測 OK、已 commit）。
+>   - 素材：Ready Player Me 已在 2026-01-31 關閉，不能用。試了 Quaternius Universal Base Characters（CC0）——只有穿內衣的
+>     半寫實身體、皮膚和內衣同一個材質、貼圖約 20 MB → 不適合。改用 **Kenney Mini Characters 2.0**（CC0）：Q 版、有衣服、
+>     15 個角色共用 7 根骨頭（含 `head`）、每個都有同樣 32 個動作（idle/walk/sit/emote-yes…）、771 三角形、共用 10 KB 色票。
+>   - `web/scripts/build-characters.mjs`（gltf-transform）：只留 idle/walk/sit/emote-yes、去 tangent、prune/dedup、
+>     **要註冊 KHR_texture_transform**（不然色票 UV 會被丟掉）→ `web/public/models/characters/*.glb`（每個約 170 KB，
+>     共 15 個 2.6 MB，只下載畫面上有的）。原始素材不進 git。
+>   - `engine/characters.ts`：13 個一般人給玩家、robot 給 AI 夥伴（一看就是 AI、也不用猜 persona 性別）、worker 給 Guide
+>     （自帶安全帽，拿掉手刻的帽子）。**角色由玩家 id 雜湊決定**（每台電腦算出一樣），階段 B 換裝時改成協定欄位。
+>     `MODEL_SCALE=2.3`（約 1.55 m）；sit 動作把屁股放到地上，所以坐著時模型抬高 `SIT_LIFT=0.4` 到椅墊。
+>   - `engine/avatar.ts` 改回傳 `AvatarHandle {root, setPose, setVisible, setCharacter, setColor, cheer}`：
+>     先顯示原本的膠囊，模型載好才換上（載入失敗就留著膠囊）；每個 avatar 自己一份骨架和動作（`instantiateModelsToScene`）；
+>     root 被 dispose 時一起清掉骨架和動作。`onAvatarsChanged(scene, bump)` 讓模型載好時 render-on-demand 會畫一下。
+>   - 動作：自己 walk/idle、坐下 sit；遠端「有 seatId 且到位」sit、server 說 walk 或還在追位置就 walk；
+>     emote 時播一次 emote-yes 再回原動作。idle 會動但 render-on-demand 停下時會凍結，不會讓畫面一直重畫。
+>   - 實測時一開始角色停在膠囊、AI 叫不出來：昨天試部署版設的 `$env:STATIC_DIR` 還留在那個 PowerShell，
+>     伺服器以為是部署版、擋掉 Vite 的 origin（403）。`Remove-Item Env:STATIC_DIR` 後重跑就好。
+>   **下次接續**：(1) 階段 B 簡易換裝（選 13 個角色之一＋眼鏡等頭部配件；協定加角色欄位、存瀏覽器）；
+>   之後：帳號登入、AI 語音、白板、成員名單小調整；正式給真人用前把 Gemini 換付費 key。
 
 ## Context（為什麼做這個）
 
