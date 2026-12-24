@@ -772,7 +772,7 @@
 >     web typecheck/lint/vitest 72 過。
 >   - 實測時一開始卡在「正在寫回饋…」——沒重啟 `go run`，舊伺服器忽略未知 action。前端加 100 秒逾時，提示可能要重啟伺服器。
 >   **下次接續**：(1) 部署＋訪客連結；(2) 真角色模型。
-> - 2026-12-22（續三）：**部署準備（Render 免費版）**（程式碼完成，**還沒真的部署**）。使用者選「先 Render、之後轉 Fly」
+> - 2026-12-22（續三）：**部署（Render 免費版）**（2026-12-24 已上線，使用者實測 OK）。使用者選「先 Render、之後轉 Fly」
 >   （Fly 約 US$2/月，11 月新出 Free plan 未確認內容；Render 免費但 15 分鐘沒流量會睡、喚醒約 1 分鐘）。
 >   **改成一個服務**（不再是 Cloudflare Pages＋Fly 兩個）：Go 伺服器設 `STATIC_DIR` 時直接提供 `web/dist`
 >   （index.html no-cache、`/assets/*` immutable），網頁、`/ws`、`/token` 同源 → 不用 CORS、一個帳號。
@@ -784,10 +784,10 @@
 >   - 根目錄 `Dockerfile`（node 建 web → go 建 binary → distroless nonroot）、`.dockerignore`（排除 .env）、`render.yaml`
 >     （free、singapore、healthz、secrets 用 `sync: false` 在 Render 後台填）。Docker 本機沒開，image **還沒實際 build 過**——
 >     第一次在 Render build 時確認。
->   - 本機模擬部署版（`STATIC_DIR=../web/dist`、port 8799）已開給使用者試，**使用者還沒回報結果**。
->   **下次接續**：(1) 本機 `STATIC_DIR` 模式瀏覽器試一下（走動、聊天、AI、回饋）；(2) 使用者註冊 Render
->   （GitHub 登入）→ New → Blueprint 選 repo → 在 Render 後台填 5 個 secrets（不要貼到聊天）→ 看第一次 Docker build
->   有沒有過 → 手機＋電腦兩台實測訪客連結（看得到、聽得到）；(3) 真角色模型。
+>   - 2026-12-24：使用者用 GitHub 登入 Render → New → Blueprint 選 repo → 後台填 5 個 secrets → Blueprint sync `8efb946`
+>     建出 web service `engchatroom`，Docker build 第一次就過，`*.onrender.com` 網址實測 OK。`autoDeploy: true`：
+>     之後每次 push main 都會自動重新部署（連只改文件也會，免費方案 build 幾分鐘，部署中房間會斷一下）。
+>   **下次接續**：(1) 真角色模型；之後：帳號登入、AI 語音、白板、成員名單小調整；正式給真人用前把 Gemini 換付費 key。
 
 ## Context（為什麼做這個）
 
